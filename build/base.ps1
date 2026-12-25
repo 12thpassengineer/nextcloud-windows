@@ -44,6 +44,22 @@ foreach ($name in 'lib/private/DB/MigrationService.php', 'lib/private/DB/SchemaC
   [IO.File]::WriteAllText("$Out/corrected/$(Split-Path $name -Leaf)", $corrected)
 }
 
+# On Windows, PHP says that the folder above "/name" is "\". Nextcloud goes up until it reaches "/", which then never
+# comes. So every namespace that asks for the folder above gets a dirname() of its own that answers as on Linux.
+$spaces = [Collections.Generic.SortedSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($file in grep -rlE '\bdirname\(' "$Out/nextcloud" --include=*.php) {
+  $code = [IO.File]::ReadAllText($file)
+  $space = [regex]::Match($code, '(?m)^namespace\s+([\w\\]+)\s*[;{]')
+  if ($space.Success -and $code -match '(?<![\\\w>:$])dirname\(' -and $file -notmatch '/(tests?|composer)/') { [void] $spaces.Add($space.Groups[1].Value) }
+}
+[void] $spaces.Remove('OC\Template') # has one in runtime/php/windows.php
+"dirname() for $($spaces.Count) namespaces"
+$functions = $spaces | ForEach-Object { "namespace $_ {`n`tfunction dirname(string `$path, int `$levels = 1): string {`n`t`t`$parent = \dirname(`$path, `$levels);`n`t`treturn `$parent === '\\' ? '/' : `$parent;`n`t}`n}`n" }
+[IO.File]::WriteAllText("$Out/corrected/dirname.php", "<?php`n`n// Made by build/base.ps1.`n`n$($functions -join "`n")")
+php -l "$Out/corrected/dirname.php"
+'Places that this does not reach:'
+grep -rnE '\\dirname\(|use function dirname|PATHINFO_DIRNAME' "$Out/nextcloud/lib" "$Out/nextcloud/core" "$Out/nextcloud/apps" --include=*.php | grep -vE '/(vendor|composer|tests)/|__DIR__|__FILE__' | cut -c1-260 | sed "s|$Out/||" | head -40
+
 # PHP: the extensions go beside the others, and the libraries they need beside PHP itself
 foreach ($name in 'redis', 'imagick') {
   Get-ChildItem "$Out/$name" -Filter "php_$name.dll" | Move-Item -Destination "$Out/php/ext"
