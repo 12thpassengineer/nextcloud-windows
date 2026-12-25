@@ -307,8 +307,7 @@ const foldersPage = ({ signal }) => {
   };
 
   const createFolder = (folder) => {
-    const { id, paths, readOnly } = folder;
-    const [path] = paths;
+    const { id, path, readOnly } = folder;
     const summary = h('p', { class: 'note', role: 'status' }, describeFolder(folder));
     summaries.set(id, summary);
     return h(
