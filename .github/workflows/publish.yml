@@ -1,0 +1,43 @@
+name: Publish a finished installer
+
+# For when a build passed every check, but its last job could not start. It needs about one minute.
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: The number and attempt of the build, such as 51821432199-1
+        required: true
+      commit:
+        description: The commit it was made from
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: finished
+          key: installer-${{ inputs.build }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: pictures
+          key: pictures-${{ inputs.build }}
+          enableCrossOsArchive: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          notes="Test version, made from commit ${COMMIT::7}. All automatic checks passed. Download Nextcloud-Server-Setup.exe below and open it."
+          gh release view test-version > /dev/null 2>&1 || gh release create test-version --prerelease --target "$COMMIT" --title "Nextcloud Server for Windows, test version" --notes "$notes"
+          gh release upload test-version finished/Nextcloud-Server-Setup.exe --clobber
+          gh release edit test-version --notes "$notes"
+          if [ -f pictures/screens.zip ]; then gh release upload screens pictures/screens.zip --clobber; fi

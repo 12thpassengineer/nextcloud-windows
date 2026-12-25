@@ -1,10 +1,8 @@
 name: Windows app
 
+# Started by hand, as a full build uses about 50 minutes of the monthly allowance of a private repository.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths-ignore: ['**.md']
 
 # a newer push replaces the run of an older one
 concurrency:
