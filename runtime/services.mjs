@@ -205,6 +205,7 @@ export class Services {
       await this.backUp();
       this.#setState('starting', 'Updating Nextcloud. This can take several minutes');
       await this.php.occ('upgrade');
+      await this.php.occ('db:add-missing-indices');
     }
     signal.throwIfAborted();
     await this.#config.onInstalled({ dataFolder: this.#folders.data });
@@ -493,7 +494,7 @@ export class Services {
   }
 
   #getConfig() {
-    const { port, hosts, hasRoomForPreviews, host } = this.#config;
+    const { port, hosts, hasRoomForPreviews, host, country } = this.#config;
     return {
       nextcloud_server_for_windows: host,
       trusted_domains: [...new Set(['localhost', '127.0.0.1', ...hosts])],
@@ -521,6 +522,8 @@ export class Services {
       check_data_directory_permissions: false,
       'localstorage.case_insensitive': true,
       'localstorage.min_free_space': RESERVED_BYTES,
+      serverid: 1,
+      ...(country && { default_phone_region: country }),
       skeletondirectory: '',
       templatedirectory: '',
       // This app brings new versions itself.

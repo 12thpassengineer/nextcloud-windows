@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace OCA\ThisPc;
 
+use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\Files\FileInfo;
 use OCP\ICacheFactory;
 use OCP\IConfig;
@@ -14,6 +15,7 @@ use OCP\IDBConnection;
 /** The limit for everything Nextcloud stores, which the admin sets in the Windows app. */
 class Limit {
 	private const REMEMBERED_SECONDS = 5;
+	private const PARTS = ['files', 'files_trashbin', 'files_versions', 'uploads'];
 
 	public function __construct(
 		private IConfig $config,
@@ -42,7 +44,7 @@ class Limit {
 			$query->select($query->func()->sum('f.size'))
 				->from('filecache', 'f')
 				->innerJoin('f', 'storages', 's', $query->expr()->eq('s.numeric_id', 'f.storage'))
-				->where($query->expr()->eq('f.path_hash', $query->createNamedParameter(md5(''))))
+				->where($query->expr()->in('f.path_hash', $query->createNamedParameter(array_map(md5(...), self::PARTS), IQueryBuilder::PARAM_STR_ARRAY)))
 				->andWhere($query->expr()->like('s.id', $query->createNamedParameter('home::%')))
 				->andWhere($query->expr()->gt('f.size', $query->createNamedParameter(0)));
 			$result = $query->executeQuery();

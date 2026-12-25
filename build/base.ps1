@@ -47,6 +47,8 @@ $corrections = @(
   @{ class = 'OCA\Files_External\Controller\ApiController'; file = 'apps/files_external/lib/Controller/ApiController.php'; from = '\\dirname\('; to = 'dirname(' }
   # a full path starts with a drive here
   @{ class = 'OC_Util'; file = 'lib/private/legacy/OC_Util.php'; from = '\$dataDirectory\[0\] !== ''/'''; to = "preg_match('#^[A-Za-z]:/#', `$dataDirectory) !== 1" }
+  # moves between folders by treating the whole computer as one folder named "/", which has no place for drives
+  @{ class = 'OC\Files\Storage\Local'; file = 'lib/private/Files/Storage/Local.php'; from = '\$fullPath = \$this->datadir \. \$path;'; to = "if (`$this->datadir === '/' && preg_match('#^[A-Za-z]:/#', `$path) === 1) {`n`t`t`treturn `$path;`n`t`t}`n`n`t`t`$0" }
   @{ class = ''; file = 'lib/composer/composer/ClassLoader.php'; from = 'public function findFile\(\$class\)\s*\{'; to = "`$0`n        if (isset(\NextcloudServer\CORRECTED[`$class])) {`n            return \NextcloudServer\CORRECTED[`$class];`n        }`n" }
 )
 $list = foreach ($correction in $corrections) {

@@ -92,6 +92,9 @@ ${files(appsFolder).replaceAll(/^/gm, '\t')}
 		handle @static {${files(root).replaceAll(/^/gm, '\t')}
 		}
 
+		@provider path /ocs-provider /ocs-provider/
+		rewrite @provider /ocs-provider/index.php
+
 		@php path_regexp ^/(?:index|remote|public|cron|status|core/ajax/update|ocs/v[12]|ocs-provider/.+)\\.php(?:$|/)
 		handle @php {
 			import php

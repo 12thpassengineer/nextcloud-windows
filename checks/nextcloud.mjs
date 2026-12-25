@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { hostname } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -15,7 +15,8 @@ import { createClient, startEngine, until } from './engine-client.mjs';
 const [app, work, samples] = process.argv.slice(2).map((folder) => path.resolve(folder));
 const data = path.join(work, 'App data');
 const connectedFolder = path.join(work, 'Company files');
-const looseFolder = path.join(work, 'Editable files');
+// on another drive than the library, as moving between drives is harder
+const looseFolder = path.join(homedir(), 'Editable files');
 let home = path.join(work, 'Library with spaces');
 const admin = { name: 'admin', email: 'admin@example.com', password: 'Correct-Horse-42-Battery' };
 const anna = { name: 'anna', password: 'Another-Staple-77-Pencil' };
@@ -236,6 +237,18 @@ await step('real folders can be managed from the website once read-only is off',
   await until('a file added in Explorer', async () => (await me.list('/Editable files')).includes('from Explorer.txt'), 30);
   await me.dav('DELETE', '/Editable files/New/upload.txt');
   assert.ok(!existsSync(path.join(looseFolder, 'New', 'upload.txt')));
+  await me.move('/Editable files/from Explorer.txt', '/Sorted/moved in.txt');
+  await me.move('/Editable files/New', '/Sorted/New');
+  assert.equal(String(await me.download('/Sorted/New/final.txt')), 'draft');
+  assert.deepEqual(await readdir(looseFolder), []);
+  await me.move('/Sorted/New', '/Editable files/New');
+  assert.equal(await readFile(path.join(looseFolder, 'New', 'final.txt'), 'utf8'), 'draft');
+  await me.dav('DELETE', '/Editable files/New');
+  assert.ok(!existsSync(path.join(looseFolder, 'New')));
+  const trash = await (await me.request('PROPFIND', '/remote.php/dav/trashbin/admin/trash', { headers: { depth: '1' } })).text();
+  const deleted = trash.match(/<d:href>([^<]*\/trash\/New\.d\d+)\/?<\/d:href>/)?.[1];
+  await me.request('MOVE', deleted, { headers: { destination: `${base}/remote.php/dav/trashbin/admin/restore/New` } });
+  assert.equal(await readFile(path.join(looseFolder, 'New', 'final.txt'), 'utf8'), 'draft', 'restored to where it was');
   await engine.call('removeFolder', { id });
   assert.ok(existsSync(path.join(looseFolder, 'New', 'final.txt')), 'removing it from Nextcloud leaves the files');
   assert.ok(!(await me.list('/')).includes('Editable files'));
@@ -363,6 +376,28 @@ await step('Nextcloud\'s own checks of this server', async () => {
     }
   }
   assert.deepEqual(errors, []);
+});
+
+await step('pages are quick', async () => {
+  const session = await me.openSession();
+  const measure = async (action) => {
+    const times = [];
+    for (let count = 0; count < 12; count++) {
+      const startedAt = performance.now();
+      await (await action()).arrayBuffer();
+      times.push(performance.now() - startedAt);
+    }
+    return Math.round(times.toSorted((a, b) => a - b)[6]);
+  };
+  const times = {
+    status: await measure(() => fetch(`${base}/status.php`)),
+    files: await measure(() => session.get('/apps/files/')),
+    listing: await measure(() => session.get('/ocs/v2.php/cloud/capabilities')),
+    'with a password each time': await measure(() => me.dav('PROPFIND', '/', { headers: { depth: '1' } })),
+    'a wrong address': await measure(() => fetch(`${base}/core/img/logo/logo.svg`)),
+  };
+  console.log(`     typical times in ms: ${JSON.stringify(times)}`);
+  assert.ok(times.files < 1500, JSON.stringify(times));
 });
 
 await step('many people at once are all served', async () => {

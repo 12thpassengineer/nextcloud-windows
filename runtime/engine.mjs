@@ -1,12 +1,13 @@
 // The part of the app without a window. NextcloudServer.exe starts it and talks to it through its input and output.
 // Usage: node engine.mjs --data <folder with the pointer to the library>
+import { execFile } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { hostname, networkInterfaces } from 'node:os';
 import path from 'node:path';
-import { parseArgs } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 import { HIDDEN_REASON, createSignInCheck, guard, passesSignInCheck } from './access.mjs';
 import { createChannel } from './channel.mjs';
 import { ConnectedFolders } from './connected.mjs';
@@ -176,7 +177,7 @@ const getSizes = async (root) => {
   const [{ bytes }] = await services.query(
     `SELECT COALESCE(SUM(GREATEST(cache.size, 0)), 0) AS bytes FROM oc_filecache AS cache
       INNER JOIN oc_storages AS storages ON storages.numeric_id = cache.storage
-      WHERE cache.path = '' AND storages.id LIKE 'home::%'`,
+      WHERE cache.path IN ('files', 'files_trashbin', 'files_versions', 'uploads') AND storages.id LIKE 'home::%'`,
   );
   const folders = await connected.getAll();
   const mappedBytes = folders.filter(({ path: folder }) => folder.toLowerCase().startsWith(root.toLowerCase())).reduce((sum, folder) => sum + folder.bytes, 0);
@@ -362,6 +363,12 @@ const planBackgroundWork = (delay) => {
 
 // network
 
+/** The country chosen in Windows, so phone numbers can be written without a country code. */
+const getCountry = async () => {
+  const { stdout } = await promisify(execFile)('reg', ['query', 'HKCU\\Control Panel\\International\\Geo', '/v', 'Name'], { windowsHide: true }).catch(() => ({ stdout: '' }));
+  return stdout.match(/REG_SZ\s+([A-Z]{2})\s*$/)?.[1];
+};
+
 const getAddresses = () =>
   Object.entries(networkInterfaces())
     .filter(([name]) => !/loopback|vethernet|virtualbox|vmware|wsl|bluetooth/i.test(name))
@@ -409,6 +416,7 @@ const start = async () => {
     release: bundle.release,
     version: bundle.nextcloud,
     hosts: getHosts(),
+    country: await getCountry(),
     hasRoomForPreviews: true,
     host: { policyFile: settings.policyFile.replaceAll('\\', '/'), usageUrl: `http://127.0.0.1:${usageServer.address().port}/${usageSecret}` },
     secrets: await settings.loadSecrets(services.folders.database),
@@ -417,6 +425,8 @@ const start = async () => {
     prepare: async () => {
       await services.php.occ('files:windows-compatible-filenames', '--enable');
       await services.php.occ('background:cron');
+      await services.php.occ('db:add-missing-indices');
+      await services.php.occ('maintenance:repair', '--include-expensive');
       await services.php.occ('app:disable', ...bundle.disabledApps);
       await services.php.occ('app:enable', ...bundle.neededApps);
       for (const name of bundle.extraApps) {

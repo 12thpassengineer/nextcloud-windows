@@ -135,7 +135,7 @@ export class ConnectedFolders {
     this.#work.set(id, work);
     this.#turn = this.#turn
       .then(() => this.#read(id, work))
-      .catch((error) => console.error(`Reading folder ${id}: ${error.message}`))
+      .catch((error) => this.#services.isReady && console.error(`Reading folder ${id}: ${error.message}`))
       .finally(() => this.#work.delete(id));
   }
 

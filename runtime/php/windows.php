@@ -18,6 +18,24 @@ namespace {
 		}
 	}
 
+	if (!function_exists('posix_getpid')) {
+		function posix_getpid(): int {
+			return getmypid();
+		}
+	}
+
+	if (!function_exists('posix_kill')) {
+		/** Nextcloud only asks with signal 0, which means whether that program is still running. */
+		function posix_kill(int $process, int $signal): bool {
+			$found = $signal === 0 ? shell_exec("tasklist /FI \"PID eq $process\" /FO CSV /NH") : null;
+			return is_string($found) && str_contains($found, "\"$process\"");
+		}
+
+		function posix_get_last_error(): int {
+			return 0;
+		}
+	}
+
 	if (!function_exists('posix_getpwuid')) {
 		function posix_getpwuid(int $user): array|false {
 			return $user === 0 ? ['name' => get_current_user(), 'uid' => 0, 'gid' => 0] : false;
@@ -47,6 +65,13 @@ namespace OC\Template {
 	function dirname(string $path): string {
 		$parent = str_replace('\\', '/', \dirname($path));
 		return $parent === $path || $parent === '.' ? '/' : $parent;
+	}
+}
+
+namespace OCA\Settings\SetupChecks {
+	/** Everything Nextcloud uses of this one is above. */
+	function extension_loaded(string $name): bool {
+		return $name === 'posix' || \extension_loaded($name);
 	}
 }
 
