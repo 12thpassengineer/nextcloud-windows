@@ -109,7 +109,6 @@
   "disabledApps": [
     "updatenotification",
     "survey_client",
-    "app_api",
-    "lookup_server_connector"
+    "app_api"
   ]
 }
