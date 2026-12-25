@@ -397,6 +397,14 @@ await step('pages are quick', async () => {
     'a wrong address': await measure(() => fetch(`${base}/core/img/logo/logo.svg`)),
   };
   console.log(`     typical times in ms: ${JSON.stringify(times)}`);
+  const getWorkers = () =>
+    execFileSync('powershell', ['-NoProfile', '-Command', "(Get-Process php-cgi | ForEach-Object { '{0:n1}' -f $_.CPU }) -join ' '"], { encoding: 'utf8' }).trim();
+  for (const [name, action] of [['status', () => fetch(`${base}/status.php`)], ['capabilities', () => session.get('/ocs/v2.php/cloud/capabilities')], ['password', () => me.dav('PROPFIND', '/', { headers: { depth: '1' } })]]) {
+    const before = getWorkers();
+    const startedAt = performance.now();
+    await Promise.all(Array.from({ length: 24 }, async () => (await action()).arrayBuffer()));
+    console.log(`     24 at once, ${name}: ${Math.round(performance.now() - startedAt)} ms; processor seconds of each worker ${before} -> ${getWorkers()}`);
+  }
   assert.ok(times.files < 1500, JSON.stringify(times));
 });
 
@@ -430,7 +438,7 @@ await step('stopping ends everything, and the library can be moved', async () =>
   await engine.call('start');
   assert.equal((await load()).state.phase, 'ready');
   assert.equal(String(await me.download('/Sorted/One.txt')), 'second');
-  assert.deepEqual(await me.list('/Sorted'), ['One.txt']);
+  assert.deepEqual((await me.list('/Sorted')).toSorted(), ['One.txt', 'moved in.txt'].toSorted());
   await me.dav('PUT', '/after moving.txt', { body: 'works' });
 });
 
