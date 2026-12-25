@@ -221,13 +221,42 @@ jobs:
           path: finished
           key: installer-${{ github.run_id }}-${{ github.run_attempt }}
           enableCrossOsArchive: true
-      - name: Pictures of the screens
+      - name: Collect pictures of the screens
         if: ${{ !cancelled() && matrix.check == 'window' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        run: |
+          New-Item -ItemType Directory -Force pictures | Out-Null
+          Compress-Archive "$env:RUNNER_TEMP\work\screens\*" pictures\screens.zip -Force
+      - name: Keep the pictures for the next job
+        if: ${{ !cancelled() && matrix.check == 'window' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: screens
-          path: ${{ runner.temp }}/work/screens
-          retention-days: 3
+          path: pictures
+          key: pictures-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
+
+  pictures:
+    name: Put pictures of the screens on the releases page
+    needs: use
+    if: ${{ !cancelled() && needs.use.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: pictures
+          key: pictures-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view screens > /dev/null 2>&1 || gh release create screens --prerelease --target "$GITHUB_SHA" --title "Pictures of the screens" --notes "Taken by the last check, for the developer."
+          gh release upload screens pictures/screens.zip --clobber
 
   publish:
     name: Put the installer on the releases page

@@ -34,6 +34,16 @@ foreach ($item in $versions.apps) {
   tar -xzf (Join-Path $downloads $item.file) -C "$Out/nextcloud/apps"
 }
 
+# Three classes of Nextcloud go through folders and compare the names as Linux writes them. They get a corrected copy,
+# which runtime/php/windows.php loads first, so the files of Nextcloud itself stay as they were released.
+New-Item -ItemType Directory "$Out/corrected" | Out-Null
+foreach ($name in 'lib/private/DB/MigrationService.php', 'lib/private/DB/SchemaChecker.php', 'lib/private/IntegrityCheck/Checker.php') {
+  $code = [IO.File]::ReadAllText("$Out/nextcloud/$name")
+  $corrected = [regex]::Replace($code, '\\(FilesystemIterator|RecursiveDirectoryIterator)::SKIP_DOTS', '$0 | \FilesystemIterator::UNIX_PATHS')
+  if ([regex]::Matches($corrected, 'UNIX_PATHS').Count -ne 1) { throw "$name is not as expected" }
+  [IO.File]::WriteAllText("$Out/corrected/$(Split-Path $name -Leaf)", $corrected)
+}
+
 # PHP: the extensions go beside the others, and the libraries they need beside PHP itself
 foreach ($name in 'redis', 'imagick') {
   Get-ChildItem "$Out/$name" -Filter "php_$name.dll" | Move-Item -Destination "$Out/php/ext"

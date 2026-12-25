@@ -200,7 +200,14 @@ await page.getByLabel('Email, optional').fill('admin@example.com');
 await page.getByLabel('Password, at least 10 characters').fill(password);
 await page.getByLabel('Password again').fill(password);
 await page.getByRole('button', { name: 'Create account' }).click();
-await heading(page, 'Nextcloud is running', 600_000);
+await until('Nextcloud to install itself', async () => {
+  const problem = (await page.locator('.report').allInnerTexts()).join(' ').trim();
+  if (problem) {
+    console.error(`the window says: ${problem}`);
+    process.exit(1);
+  }
+  return page.getByRole('heading', { level: 1, name: 'Nextcloud is running' }).isVisible();
+}, 600);
 await page.getByRole('heading', { name: 'Connect a phone or computer' }).waitFor();
 await page.getByRole('heading', { name: 'Resource usage' }).waitFor();
 assert.match(await page.locator('.usage').innerText(), /Processor\s+\d+%[\s\S]*Memory\s+\d+%, [\d.]+ (GB|MB)/);
