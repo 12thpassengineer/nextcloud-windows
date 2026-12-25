@@ -1,0 +1,104 @@
+// The settings of the web server, after the example in Nextcloud's documentation.
+import path from 'node:path';
+import { toForwardSlashes } from './php.mjs';
+
+// Windows programs can change what Windows says a file type is, so the ones browsers are strict about are fixed here.
+const TYPES = {
+  js: 'text/javascript; charset=utf-8',
+  mjs: 'text/javascript; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  svg: 'image/svg+xml',
+  wasm: 'application/wasm',
+  json: 'application/json',
+  woff: 'font/woff',
+  woff2: 'font/woff2',
+};
+const STATIC = 'css|js|mjs|svg|gif|ico|jpg|jpeg|png|webp|avif|html|ttf|otf|woff2?|wasm|tflite|map|bcmap|pfb|ftl|mp3|mp4|ogg|flac|webm|json|txt|pdf';
+
+const quote = (value) => `"${toForwardSlashes(value)}"`;
+
+export const formatWebServer = ({ app, port, phpPort, appsFolder, logFile, storageFolder }) => {
+  const root = path.join(app, 'nextcloud');
+  const files = (folder) => `
+		root * ${quote(folder)}
+		header Cache-Control "public, max-age=15778463"
+${Object.entries(TYPES)
+  .map(([extension, type]) => `		@${extension} path *.${extension}\n		header @${extension} Content-Type "${type}"`)
+  .join('\n')}
+		file_server`;
+  return `{
+	admin off
+	auto_https off
+	persist_config off
+	storage file_system ${quote(storageFolder)}
+	log {
+		output file ${quote(logFile)} {
+			roll_size 10MiB
+			roll_keep 1
+		}
+		level WARN
+	}
+}
+
+(php) {
+	reverse_proxy 127.0.0.1:${phpPort} {
+		transport fastcgi {
+			root ${quote(root)}
+			split .php
+			env front_controller_active true
+			env modHeadersAvailable true
+			dial_timeout 60s
+			read_timeout 1h
+			write_timeout 1h
+		}
+	}
+}
+
+http://:${port} {
+	encode zstd gzip
+	header {
+		Referrer-Policy no-referrer
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		X-Permitted-Cross-Domain-Policies none
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+		-X-Powered-By
+	}
+
+	route {
+		redir /.well-known/carddav /remote.php/dav/ 301
+		redir /.well-known/caldav /remote.php/dav/ 301
+
+		@private path_regexp ^/(?:build|tests|config|lib|3rdparty|templates|data)(?:$|/)|^/(?:\\.(?!well-known)|autotest|occ|issue|indie|db_|console)
+		respond @private 404
+
+		handle_path /library-apps/* {
+			@code path *.php *.phtml */.*
+			respond @code 404
+${files(appsFolder).replaceAll(/^/gm, '\t')}
+		}
+
+		@static {
+			path_regexp \\.(?:${STATIC})$
+			file {
+				root ${quote(root)}
+				try_files {path}
+			}
+		}
+		handle @static {${files(root).replaceAll(/^/gm, '\t')}
+		}
+
+		@php path_regexp ^/(?:index|remote|public|cron|status|core/ajax/update|ocs/v[12]|ocs-provider/.+)\\.php(?:$|/)
+		handle @php {
+			import php
+		}
+
+		handle {
+			rewrite * /index.php{uri}
+			import php
+		}
+	}
+}
+`;
+};

@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+	<id>thispc</id>
+	<name>This PC</name>
+	<summary>What Nextcloud uses of the PC it runs on</summary>
+	<description>Part of Nextcloud Server for Windows. Shows admins the processor, memory and storage Nextcloud uses, and keeps Nextcloud within the storage limit set in the Windows app.</description>
+	<version>1.0.0</version>
+	<licence>agpl</licence>
+	<author>Nextcloud Server for Windows</author>
+	<namespace>ThisPc</namespace>
+	<category>monitoring</category>
+	<bugs>https://github.com/12thpassengineer/nextcloud-windows/issues</bugs>
+	<dependencies>
+		<nextcloud min-version="35" max-version="35"/>
+	</dependencies>
+	<navigations>
+		<navigation role="admin">
+			<name>This PC</name>
+			<route>thispc.page.index</route>
+			<icon>app.svg</icon>
+			<order>90</order>
+		</navigation>
+	</navigations>
+</info>

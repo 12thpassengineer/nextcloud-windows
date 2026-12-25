@@ -1,0 +1,56 @@
+# Collects the finished programs this app is made of, checked against known hashes, into one folder.
+# Runs on Linux, as nothing in here has to be started. The database and cache are made in their own jobs.
+param([Parameter(Mandatory)] [string] $Out)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$ProgressPreference = 'SilentlyContinue'
+$versions = Get-Content "$PSScriptRoot/versions.json" -Raw | ConvertFrom-Json -AsHashtable
+$downloads = New-Item -ItemType Directory -Force "$Out/../downloads"
+New-Item -ItemType Directory -Force $Out | Out-Null
+
+$all = @($versions.programs) + @($versions.apps)
+$problems = $all | ForEach-Object -ThrottleLimit 6 -Parallel {
+  $ProgressPreference = 'SilentlyContinue'
+  $file = Join-Path $using:downloads $_.file
+  Invoke-WebRequest $_.url -OutFile $file -MaximumRetryCount 6 -RetryIntervalSec 10
+  $hash = (Get-FileHash $file).Hash.ToLower()
+  if ($hash -ne $_.sha256) { "$($_.file) has the hash $hash" }
+}
+if ($problems) { throw "Unexpected files:`n$($problems -join "`n")" }
+
+foreach ($item in $versions.programs) {
+  $file = Join-Path $downloads $item.file
+  $target = Join-Path $Out $item.to
+  New-Item -ItemType Directory -Force $target | Out-Null
+  if ($item.file.EndsWith('.zip')) {
+    unzip -q -o $file -d $target
+  } elseif ($item.file.EndsWith('.tar.bz2')) {
+    tar -xjf $file -C $target --strip-components 1
+  } else {
+    Copy-Item $file $target
+  }
+}
+foreach ($item in $versions.apps) {
+  tar -xzf (Join-Path $downloads $item.file) -C "$Out/nextcloud/apps"
+}
+
+# PHP: the extensions go beside the others, and the libraries they need beside PHP itself
+foreach ($name in 'redis', 'imagick') {
+  Get-ChildItem "$Out/$name" -Filter "php_$name.dll" | Move-Item -Destination "$Out/php/ext"
+  Get-ChildItem "$Out/$name" -Filter *.dll | Move-Item -Destination "$Out/php"
+  Remove-Item "$Out/$name" -Recurse
+}
+Remove-Item "$Out/php/dev", "$Out/php/extras/ssl", "$Out/php/phpdbg.exe", "$Out/php/php8embed.lib" -Recurse -ErrorAction SilentlyContinue
+
+# Windows can't unpack links without administrator rights
+$links = find $Out -type l
+if ($links) { throw "There are links: $($links | Select-Object -First 5)" }
+
+$bundle = [ordered]@{
+  nextcloud = $versions.nextcloud
+  release = "$($versions.nextcloud)-$((Get-FileHash "$PSScriptRoot/versions.json").Hash.Substring(0, 8).ToLower())"
+  enabledApps = @($versions.apps.id) + @('files_external', 'thispc')
+  disabledApps = @($versions.disabledApps)
+}
+$bundle | ConvertTo-Json | Set-Content "$Out/bundle.json"
+Get-ChildItem $Out -Directory | ForEach-Object { '{0,-10} {1,6:n0} MB' -f $_.Name, ((Get-ChildItem $_ -Recurse -File | Measure-Object Length -Sum).Sum / 1MB) }

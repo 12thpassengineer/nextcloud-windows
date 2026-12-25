@@ -1,0 +1,258 @@
+name: Windows app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+
+# a newer push replaces the run of an older one
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  VALKEY_VERSION: 9.0.9
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  base:
+    name: Nextcloud, PHP and the other programs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: part
+        with:
+          path: parts/base.tar
+          key: base-${{ hashFiles('build/base.ps1', 'build/versions.json') }}
+          enableCrossOsArchive: true
+      - name: Collect
+        if: steps.part.outputs.cache-hit != 'true'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory -Force parts, work | Out-Null
+          build/base.ps1 -Out "$PWD/work/base"
+          tar -cf parts/base.tar -C work/base .
+      - name: Check the PHP files
+        shell: bash
+        run: |
+          php --version | head -1
+          find app runtime/php -name '*.php' -print0 | xargs -0 -n1 php -l
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Check the JavaScript files
+        shell: bash
+        run: find app runtime ui checks -name '*.js' -o -name '*.mjs' | while read -r file; do cp "$file" "$RUNNER_TEMP/check.mjs" && node --check "$RUNNER_TEMP/check.mjs" || exit 1; done
+
+  database:
+    name: Database
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: part
+        with:
+          path: parts/postgres.tar
+          key: postgres-17-1
+          lookup-only: true
+      - name: Collect
+        if: steps.part.outputs.cache-hit != 'true'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = New-Item -ItemType Directory -Force work\postgres
+          New-Item -ItemType Directory -Force parts | Out-Null
+          foreach ($folder in 'bin', 'lib', 'share') { Copy-Item "$env:PGROOT\$folder" $out -Recurse }
+          Get-ChildItem "$out\lib\*.lib", "$out\share\doc", "$out\bin\stackbuilder*" -ErrorAction SilentlyContinue | Remove-Item -Recurse
+          Copy-Item C:\Windows\System32\vcruntime140.dll, C:\Windows\System32\vcruntime140_1.dll, C:\Windows\System32\msvcp140.dll "$out\bin" -Force
+          & "$out\bin\postgres.exe" --version
+          tar -cf parts/postgres.tar -C work postgres
+
+  cache:
+    name: Cache
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: part
+        with:
+          path: parts/valkey.tar
+          key: valkey-${{ env.VALKEY_VERSION }}-1
+          lookup-only: true
+      - name: Build Valkey
+        if: steps.part.outputs.cache-hit != 'true'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $parts = New-Item -ItemType Directory -Force parts
+          git clone --depth 1 --branch $env:VALKEY_VERSION -c core.autocrlf=false https://github.com/valkey-io/valkey.git "$env:RUNNER_TEMP\source"
+          $env:MSYSTEM = 'MSYS'
+          $env:CHERE_INVOKING = '1'
+          C:\msys64\usr\bin\bash.exe -lc 'pacman -Sy --noconfirm --needed gcc make'
+          Set-Location "$env:RUNNER_TEMP\source"
+          C:\msys64\usr\bin\bash.exe -lc "sed -i 's/__GNU_VISIBLE/1/' /usr/include/dlfcn.h && make -j4 MALLOC=libc BUILD_TLS=no valkey-server"
+          $out = New-Item -ItemType Directory "$env:RUNNER_TEMP\out\valkey"
+          Copy-Item src/valkey-server.exe $out
+          C:\msys64\usr\bin\ldd.exe "$out\valkey-server.exe" | Select-String '/usr/bin/(msys-\S+\.dll)' | ForEach-Object { Copy-Item "C:\msys64\usr\bin\$($_.Matches[0].Groups[1].Value)" $out -Force }
+          tar -cf "$parts\valkey.tar" -C "$env:RUNNER_TEMP\out" valkey
+
+  window:
+    name: NextcloudServer.exe
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: part
+        with:
+          path: parts/window.tar
+          key: window-${{ hashFiles('host/**', 'checks/limits.ps1') }}-1
+      - name: Build and check the limits
+        if: steps.part.outputs.cache-hit != 'true'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Invoke-WebRequest https://raw.githubusercontent.com/nextcloud/server/v35.0.4/core/img/favicon.ico -OutFile build\favicon.ico -MaximumRetryCount 6 -RetryIntervalSec 5
+          dotnet publish host/NextcloudServer.csproj --configuration Release --output work\window
+          checks\limits.ps1
+          New-Item -ItemType Directory -Force parts | Out-Null
+          tar -cf parts/window.tar -C work/window .
+
+  use:
+    name: Use ${{ matrix.name }}
+    needs: [base, database, cache, window]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Nextcloud, check: nextcloud }
+          - { name: the encrypted vault, check: vault }
+          - { name: the window and the installer, check: window }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: parts/base.tar
+          key: base-${{ hashFiles('build/base.ps1', 'build/versions.json') }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: parts/postgres.tar
+          key: postgres-17-1
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: parts/valkey.tar
+          key: valkey-${{ env.VALKEY_VERSION }}-1
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: parts/window.tar
+          key: window-${{ hashFiles('host/**', 'checks/limits.ps1') }}-1
+          fail-on-cache-miss: true
+      - name: Assemble
+        run: build\assemble.ps1 -Parts parts -App "$env:RUNNER_TEMP\Nextcloud Server"
+      - name: Make samples
+        run: checks\samples.ps1 -App "$env:RUNNER_TEMP\Nextcloud Server" -Out "$env:RUNNER_TEMP\samples"
+      - name: Use Nextcloud
+        if: matrix.check == 'nextcloud'
+        run: node checks/nextcloud.mjs "$env:RUNNER_TEMP\Nextcloud Server" "$env:RUNNER_TEMP\work" "$env:RUNNER_TEMP\samples"
+      - name: Use the vault
+        if: matrix.check == 'vault'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $app = "$env:RUNNER_TEMP\Nextcloud Server"
+          $driver = Start-Process msiexec -ArgumentList '/i', "`"$app\vault\Dokan_x64.msi`"", '/quiet', '/norestart' -Wait -PassThru
+          if ($driver.ExitCode -ne 0) { throw "the driver installer ended with $($driver.ExitCode)" }
+          node checks/vault-app.mjs $app "$env:RUNNER_TEMP\work" "$env:RUNNER_TEMP\samples"
+      - name: Make the installer
+        id: compile
+        if: matrix.check == 'window'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $compiler = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $compiler)) { choco install innosetup --yes --no-progress }
+          Copy-Item "$env:RUNNER_TEMP\Nextcloud Server\nextcloud\core\img\favicon.ico" build\favicon.ico
+          & $compiler /Qp "/DApp=$env:RUNNER_TEMP\Nextcloud Server" "/O$env:RUNNER_TEMP\installer" installer.iss
+          Get-ChildItem "$env:RUNNER_TEMP\installer" | ForEach-Object { '{0} {1:n0} MB' -f $_.Name, ($_.Length / 1MB) }
+      - name: Use the window
+        if: matrix.check == 'window'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm install --prefix "$env:RUNNER_TEMP\tools" --no-audit --no-fund playwright-core@1.57.0
+          node checks/window.mjs "$env:RUNNER_TEMP\Nextcloud Server" "$env:RUNNER_TEMP\work" "$env:RUNNER_TEMP\samples" "$env:RUNNER_TEMP\tools"
+      - name: Install and uninstall it
+        if: matrix.check == 'window'
+        run: checks\installer.ps1 -Setup "$env:RUNNER_TEMP\installer\Nextcloud-Server-Setup.exe" -Data "$env:RUNNER_TEMP\work\Window data"
+      - name: Show logs
+        if: failure()
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP\work", 'V:\Nextcloud\system' -Recurse -Include *.log -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\(window\\EBWebView|database\\pg)' } | ForEach-Object {
+            "===== $($_.FullName)"
+            Get-Content $_ -Tail 25 | ForEach-Object { $_.Substring(0, [Math]::Min(1200, $_.Length)) }
+          }
+      - name: Move the installer
+        if: matrix.check == 'window'
+        run: |
+          New-Item -ItemType Directory -Force finished | Out-Null
+          Move-Item "$env:RUNNER_TEMP\installer\Nextcloud-Server-Setup.exe" finished
+      - name: Keep the installer for the next job
+        if: matrix.check == 'window'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: finished
+          key: installer-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
+      - name: Pictures of the screens
+        if: ${{ !cancelled() && matrix.check == 'window' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens
+          path: ${{ runner.temp }}/work/screens
+          retention-days: 3
+
+  publish:
+    name: Put the installer on the releases page
+    needs: use
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: finished
+          key: installer-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          notes="Test version, made from commit ${GITHUB_SHA::7}. All automatic checks passed. Download Nextcloud-Server-Setup.exe below and open it."
+          if gh release view test-version > /dev/null 2>&1; then
+            gh release upload test-version finished/Nextcloud-Server-Setup.exe --clobber
+            gh release edit test-version --target "$GITHUB_SHA" --notes "$notes"
+          else
+            gh release create test-version finished/Nextcloud-Server-Setup.exe --prerelease --target "$GITHUB_SHA" --title "Nextcloud Server for Windows, test version" --notes "$notes"
+          fi
