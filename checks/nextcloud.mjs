@@ -233,6 +233,7 @@ await step('real folders can be managed from the website once read-only is off',
   assert.equal(await readFile(path.join(looseFolder, 'New', 'final.txt'), 'utf8'), 'draft');
   assert.equal(await readFile(path.join(looseFolder, 'New', 'upload.txt'), 'utf8'), 'uploaded');
   assert.ok(!existsSync(path.join(looseFolder, 'draft.txt')));
+  await sleep(1100); // Nextcloud compares the time of a folder in whole seconds
   await writeFile(path.join(looseFolder, 'from Explorer.txt'), 'new');
   await until('a file added in Explorer', async () => (await me.list('/Editable files')).includes('from Explorer.txt'), 30);
   await me.dav('DELETE', '/Editable files/New/upload.txt');

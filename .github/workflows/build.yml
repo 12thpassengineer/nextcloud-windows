@@ -149,7 +149,7 @@ jobs:
 
   vault:
     name: Use the encrypted vault
-    needs: use
+    needs: [base, database, cache, window]
     runs-on: windows-latest
     timeout-minutes: 35
     steps:
@@ -173,7 +173,7 @@ jobs:
 
   desktop:
     name: Use the window and the installer
-    needs: use
+    needs: [base, database, cache, window]
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
