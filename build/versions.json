@@ -94,12 +94,6 @@
       "sha256": "89f8638a39f2077b56910a85fb6782a7127d58028385cb3c5239d9ceb60f6769"
     },
     {
-      "id": "mail",
-      "file": "mail.tar.gz",
-      "url": "https://github.com/nextcloud-releases/mail/releases/download/v5.9.3/mail-v5.9.3.tar.gz",
-      "sha256": "0f653c4611213315a96fc4096f2b67b6443f1a62678ac6cceccd00e460373852"
-    },
-    {
       "id": "groupfolders",
       "file": "groupfolders.tar.gz",
       "url": "https://github.com/nextcloud-releases/groupfolders/releases/download/v23.0.3/groupfolders-v23.0.3.tar.gz",

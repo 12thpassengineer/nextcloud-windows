@@ -208,11 +208,20 @@ export class Services {
     }
     signal.throwIfAborted();
     await this.#config.onInstalled({ dataFolder: this.#folders.data });
+    await this.#prepare();
     await this.#startWeb(signal);
   }
 
+  async #prepare() {
+    if (!this.#config.isPrepared) {
+      this.#setState('starting', 'Adding apps');
+      await this.#config.prepare();
+      this.#config.isPrepared = true;
+    }
+  }
+
   /** Nextcloud installs itself together with its first admin account. */
-  install({ name, password, email }) {
+  install({ name, password, email, onAccount }) {
     return this.#inTurn(async () => {
       if (this.state.phase !== 'needsAccount') {
         throw new Error('Nextcloud is not waiting for an account.');
@@ -231,10 +240,12 @@ export class Services {
         this.#setState('needsAccount');
         throw error;
       }
+      // Kept at once, so whatever goes wrong after this, the next start goes on from here.
+      Object.assign(this.#config, { installedVersion: this.#config.release, dataFolder: this.#folders.data });
+      await this.#config.onInstalled({ dataFolder: this.#folders.data });
+      await onAccount();
       await this.#attempt(async (signal) => {
-        this.#setState('starting', 'Adding apps');
-        await this.#config.onFirstStart();
-        await this.#config.onInstalled({ dataFolder: this.#folders.data });
+        await this.#prepare();
         await this.#startWeb(signal);
       });
     });

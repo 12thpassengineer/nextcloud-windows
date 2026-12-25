@@ -80,6 +80,9 @@ await step(
     assert.deepEqual(problems, []);
     const status = await load();
     assert.equal(status.state.phase, 'ready');
+    const { extraApps } = JSON.parse(await readFile(path.join(app, 'bundle.json'), 'utf8'));
+    const { enabled } = JSON.parse(await occ('app:list', '--output=json'));
+    assert.deepEqual(extraApps.filter((name) => !enabled[name]), [], 'every included app is on');
     base = status.url;
     me = createClient(base, admin);
     her = createClient(base, anna);
@@ -270,7 +273,7 @@ await step('calendars and contacts work for phones', async () => {
 await step('every page of the included apps opens', async () => {
   const problems = [];
   const session = await me.openSession();
-  for (const name of ['files', 'dashboard', 'photos', 'activity', 'calendar', 'contacts', 'tasks', 'notes', 'deck', 'mail', 'thispc']) {
+  for (const name of ['files', 'dashboard', 'photos', 'activity', 'calendar', 'contacts', 'tasks', 'notes', 'deck', 'thispc']) {
     const answer = await session.get(`/apps/${name}/`);
     const text = await answer.text();
     if (answer.status !== 200 || !text.includes('data-requesttoken') || /id="body-login"/.test(text)) {

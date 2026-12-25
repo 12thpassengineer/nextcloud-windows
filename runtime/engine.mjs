@@ -399,7 +399,7 @@ const start = async () => {
     return;
   }
   await settings.update({}); // Nextcloud needs the limit beside the settings before it starts
-  const { port, resources, installedVersion, dataFolder } = settings.values;
+  const { port, resources, installedVersion, dataFolder, isPrepared } = settings.values;
   const { cpus, memoryMb } = resolveResources(resources);
   await channel.ask('applyLimits', { cpuPercent: resources.cpuPercent, memoryMb });
   await services.start({
@@ -413,11 +413,17 @@ const start = async () => {
     host: { policyFile: settings.policyFile.replaceAll('\\', '/'), usageUrl: `http://127.0.0.1:${usageServer.address().port}/${usageSecret}` },
     secrets: await settings.loadSecrets(services.folders.database),
     plan: planResources({ cpus, memoryMb }),
-    onFirstStart: async () => {
+    isPrepared,
+    prepare: async () => {
       await services.php.occ('files:windows-compatible-filenames', '--enable');
-      await services.php.occ('app:enable', ...bundle.enabledApps);
-      await services.php.occ('app:disable', ...bundle.disabledApps);
       await services.php.occ('background:cron');
+      await services.php.occ('app:disable', ...bundle.disabledApps);
+      await services.php.occ('app:enable', ...bundle.neededApps);
+      for (const name of bundle.extraApps) {
+        // Nextcloud works without them, so a problem in one of them must not stop it.
+        await services.php.occ('app:enable', name).catch((error) => console.error(`${name} was not added: ${error.message}`));
+      }
+      await settings.update({ isPrepared: true });
     },
     onInstalled: (installed) => settings.update({ installedVersion: bundle.release, ...installed }),
   });
@@ -576,9 +582,15 @@ const methods = {
       throw new Error('This library already has an admin.');
     }
     const login = String(name).trim();
-    await services.install({ name: login, email: email?.trim(), password });
-    await settings.update({ adminId: login, isLocked: isWanted, signInCheck: await createSignInCheck({ name: login, password }) });
-    openSession({ id: login, name: login });
+    await services.install({
+      name: login,
+      email: email?.trim(),
+      password,
+      onAccount: async () => {
+        await settings.update({ adminId: login, isLocked: isWanted, signInCheck: await createSignInCheck({ name: login, password }) });
+        openSession({ id: login, name: login });
+      },
+    });
     const problems = [];
     for (const folder of settings.values.pendingFolders) {
       await addFolder(folder).catch((error) => problems.push(`${folder.path}: ${error.message}`));

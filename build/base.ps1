@@ -94,7 +94,8 @@ foreach ($link in find $root -type l) {
 $bundle = [ordered]@{
   nextcloud = $versions.nextcloud
   release = "$($versions.nextcloud)-$((Get-FileHash "$PSScriptRoot/versions.json").Hash.Substring(0, 8).ToLower())"
-  enabledApps = @($versions.apps.id) + @('files_external', 'thispc')
+  neededApps = @('files_external', 'thispc')
+  extraApps = @($versions.apps.id)
   disabledApps = @($versions.disabledApps)
 }
 $bundle | ConvertTo-Json | Set-Content "$Out/bundle.json"
