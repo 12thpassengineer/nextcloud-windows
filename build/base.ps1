@@ -34,20 +34,35 @@ foreach ($item in $versions.apps) {
   tar -xzf (Join-Path $downloads $item.file) -C "$Out/nextcloud/apps"
 }
 
-# Three classes of Nextcloud go through folders and compare the names as Linux writes them. They get a corrected copy,
-# which runtime/php/windows.php loads first, so the files of Nextcloud itself stay as they were released.
+# A few classes of Nextcloud only expect file names as Linux writes them. They get a corrected copy, which the class
+# loader takes instead, so the files of Nextcloud itself stay as they were released. Each correction has to fit exactly.
 New-Item -ItemType Directory "$Out/corrected" | Out-Null
-foreach ($name in 'lib/private/DB/MigrationService.php', 'lib/private/DB/SchemaChecker.php', 'lib/private/IntegrityCheck/Checker.php') {
-  $code = [IO.File]::ReadAllText("$Out/nextcloud/$name")
-  $corrected = [regex]::Replace($code, '\\(FilesystemIterator|RecursiveDirectoryIterator)::SKIP_DOTS', '$0 | \FilesystemIterator::UNIX_PATHS')
-  if ([regex]::Matches($corrected, 'UNIX_PATHS').Count -ne 1) { throw "$name is not as expected" }
-  [IO.File]::WriteAllText("$Out/corrected/$(Split-Path $name -Leaf)", $corrected)
+$unixPaths = @{ from = '\\(FilesystemIterator|RecursiveDirectoryIterator)::SKIP_DOTS'; to = '$0 | \FilesystemIterator::UNIX_PATHS' }
+$corrections = @(
+  @{ class = 'OC\DB\MigrationService'; file = 'lib/private/DB/MigrationService.php' } + $unixPaths
+  @{ class = 'OC\DB\SchemaChecker'; file = 'lib/private/DB/SchemaChecker.php' } + $unixPaths
+  @{ class = 'OC\IntegrityCheck\Checker'; file = 'lib/private/IntegrityCheck/Checker.php' } + $unixPaths
+  # goes up through folders with dirname(), see below
+  @{ class = 'OC\Files\SetupManager'; file = 'lib/private/Files/SetupManager.php'; from = '(?m)^use function dirname;\n'; to = '' }
+  @{ class = 'OCA\Files_External\Controller\ApiController'; file = 'apps/files_external/lib/Controller/ApiController.php'; from = '\\dirname\('; to = 'dirname(' }
+  # a full path starts with a drive here
+  @{ class = 'OC_Util'; file = 'lib/private/legacy/OC_Util.php'; from = '\$dataDirectory\[0\] !== ''/'''; to = "preg_match('#^[A-Za-z]:/#', `$dataDirectory) !== 1" }
+  @{ class = ''; file = 'lib/composer/composer/ClassLoader.php'; from = 'public function findFile\(\$class\)\s*\{'; to = "`$0`n        if (isset(\NextcloudServer\CORRECTED[`$class])) {`n            return \NextcloudServer\CORRECTED[`$class];`n        }`n" }
+)
+$list = foreach ($correction in $corrections) {
+  $code = [IO.File]::ReadAllText("$Out/nextcloud/$($correction.file)")
+  if ([regex]::Matches($code, $correction.from).Count -ne 1) { throw "$($correction.file) is not as expected" }
+  $name = Split-Path $correction.file -Leaf
+  [IO.File]::WriteAllText("$Out/corrected/$name", [regex]::Replace($code, $correction.from, $correction.to))
+  php -l "$Out/corrected/$name" | Out-Null
+  if ($correction.class) { "`t'$($correction.class.Replace('\', '\\'))' => __DIR__ . '/$name'," }
 }
+[IO.File]::WriteAllText("$Out/corrected/classes.php", "<?php`n`n// Made by build/base.ps1.`n`nnamespace NextcloudServer;`n`nconst CORRECTED = [`n$($list -join "`n")`n];`n")
 
 # On Windows, PHP says that the folder above "/name" is "\". Nextcloud goes up until it reaches "/", which then never
 # comes. So every namespace that asks for the folder above gets a dirname() of its own that answers as on Linux.
 $spaces = [Collections.Generic.SortedSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-foreach ($file in grep -rlE '\bdirname\(' "$Out/nextcloud" --include=*.php) {
+foreach ($file in grep -rlE '\bdirname\(' "$Out/nextcloud" "$Out/corrected" --include=*.php) {
   $code = [IO.File]::ReadAllText($file)
   $space = [regex]::Match($code, '(?m)^namespace\s+([\w\\]+)\s*[;{]')
   if ($space.Success -and $code -match '(?<![\\\w>:$])dirname\(' -and $file -notmatch '/(tests?|composer)/') { [void] $spaces.Add($space.Groups[1].Value) }

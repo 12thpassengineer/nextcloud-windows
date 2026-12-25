@@ -51,7 +51,7 @@ namespace OC\Template {
 }
 
 namespace {
-	foreach (['dirname', 'MigrationService', 'SchemaChecker', 'Checker'] as $name) {
+	foreach (['dirname', 'classes', 'ClassLoader'] as $name) {
 		require dirname(__DIR__, 2) . "/corrected/$name.php";
 	}
 }
