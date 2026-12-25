@@ -42,9 +42,13 @@ foreach ($name in 'redis', 'imagick') {
 }
 Remove-Item "$Out/php/dev", "$Out/php/extras/ssl", "$Out/php/phpdbg.exe", "$Out/php/php8embed.lib" -Recurse -ErrorAction SilentlyContinue
 
-# Windows can't unpack links without administrator rights
-$links = find $Out -type l
-if ($links) { throw "There are links: $($links | Select-Object -First 5)" }
+# Windows can't unpack links without administrator rights, so each becomes a copy of the file it names
+$root = (Resolve-Path $Out).Path
+foreach ($link in find $root -type l) {
+  $real = readlink --canonicalize-existing $link
+  if (-not $real.StartsWith("$root/") -or -not (Test-Path $real -PathType Leaf)) { throw "$link leads to $real" }
+  cp --remove-destination $real $link
+}
 
 $bundle = [ordered]@{
   nextcloud = $versions.nextcloud
