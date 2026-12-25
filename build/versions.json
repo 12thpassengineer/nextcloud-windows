@@ -52,13 +52,13 @@
     {
       "file": "redis.zip",
       "url": "https://downloads.php.net/~windows/pecl/releases/redis/6.4.0/php_redis-6.4.0-8.4-nts-vs17-x64.zip",
-      "sha256": "unknown",
+      "sha256": "55b95d60535cd8ebb9fd9ba8920ef463e44c21fa53e09fe1dfc965ea4de16288",
       "to": "redis"
     },
     {
       "file": "imagick.zip",
       "url": "https://downloads.php.net/~windows/pecl/releases/imagick/3.8.1/php_imagick-3.8.1-8.4-nts-vs17-x64.zip",
-      "sha256": "unknown",
+      "sha256": "98bd9e5d7355aa8fbc348774613c0ee9844447a3ba5f2565a7aa08486aead541",
       "to": "imagick"
     }
   ],
