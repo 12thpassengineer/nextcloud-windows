@@ -70,7 +70,10 @@ http://:${port} {
 		redir /.well-known/carddav /remote.php/dav/ 301
 		redir /.well-known/caldav /remote.php/dav/ 301
 
-		@private path_regexp ^/(?:build|tests|config|lib|3rdparty|templates|data)(?:$|/)|^/(?:\\.(?!well-known)|autotest|occ|issue|indie|db_|console)
+		@private {
+			path_regexp ^/(?:build|tests|config|lib|3rdparty|templates|data)(?:$|/)|^/(?:\\.|autotest|occ|issue|indie|db_|console)
+			not path /.well-known/*
+		}
 		respond @private 404
 
 		handle_path /library-apps/* {
