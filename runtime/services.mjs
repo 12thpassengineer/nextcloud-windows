@@ -88,6 +88,7 @@ export class Services {
       database: path.join(system, 'database'),
       logs: path.join(system, 'logs'),
       web: path.join(system, 'web'),
+      https: path.join(system, 'https'),
       temporary: path.join(system, 'temporary'),
     };
   }
@@ -320,8 +321,12 @@ export class Services {
   async #startWeb(signal) {
     const { port, version } = this.#config;
     this.#setState('starting', 'Starting Nextcloud');
+    const https = await this.#config.getHttps();
+    if (https && !(await isPortFree(https.port))) {
+      throw new Error(`Another program is using port ${https.port}, which the secure connection needs. Close it, or restart this PC, then try again.`);
+    }
     this.#workers = await this.#startWorkers();
-    this.#server = await this.#startServer();
+    this.#server = await this.#startServer(https);
     await this.#waitForServer(port, version, signal);
     this.#watchForCrash(this.#server);
     this.#watchForCrash(this.#workers);
@@ -621,7 +626,7 @@ export class Services {
     return { port, ...workers };
   }
 
-  async #startServer() {
+  async #startServer(https) {
     const file = path.join(this.#folders.web, 'Caddyfile');
     await writeWhole(
       file,
@@ -631,6 +636,7 @@ export class Services {
         phpPort: this.#workers.port,
         logFile: path.join(this.#folders.logs, 'web.log'),
         storageFolder: this.#folders.web,
+        https,
       }),
     );
     return this.#spawnLogged('web-start', path.join(this.#app, 'caddy', 'caddy.exe'), ['run', '--config', file, '--adapter', 'caddyfile'], {

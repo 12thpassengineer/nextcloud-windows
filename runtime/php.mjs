@@ -188,6 +188,15 @@ export class Php {
     }
   }
 
+  async makeCertificate(names) {
+    const { output, errors } = await this.#run(path.join(this.#app, 'runtime', 'php', 'certificate.php'), JSON.stringify({ names }));
+    const answer = output.match(/^nextcloud-server:(.*)$/m)?.[1];
+    if (!answer) {
+      throw new Error(`The certificate could not be made. ${`${output}\n${errors}`.trim().slice(0, 300)}`);
+    }
+    return JSON.parse(answer);
+  }
+
   /** Whether this is the right password of an admin. Nextcloud itself decides. */
   async checkAdmin({ name, password }) {
     const { code, output, errors } = await this.#run(path.join(this.#app, 'runtime', 'php', 'sign-in.php'), JSON.stringify({ name, password }));

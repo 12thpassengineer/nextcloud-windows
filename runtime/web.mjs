@@ -17,7 +17,7 @@ const STATIC = 'css|js|mjs|svg|gif|ico|jpg|jpeg|png|webp|avif|html|ttf|otf|woff2
 
 const quote = (value) => `"${toForwardSlashes(value)}"`;
 
-export const formatWebServer = ({ app, port, phpPort, logFile, storageFolder }) => {
+export const formatWebServer = ({ app, port, phpPort, logFile, storageFolder, https }) => {
   const root = path.join(app, 'nextcloud');
   const files = (folder) => `
 		root * ${quote(folder)}
@@ -31,6 +31,9 @@ ${Object.entries(TYPES)
 	auto_https off
 	persist_config off
 	storage file_system ${quote(storageFolder)}
+	servers {
+		protocols h1 h2
+	}${https ? `\n	default_sni ${https.name}\n	fallback_sni ${https.name}` : ''}
 	log {
 		output file ${quote(logFile)} {
 			roll_size 10MiB
@@ -54,7 +57,7 @@ ${Object.entries(TYPES)
 	}
 }
 
-http://:${port} {
+(site) {
 	encode zstd gzip
 	header {
 		Referrer-Policy no-referrer
@@ -120,5 +123,24 @@ http://:${port} {
 		}
 	}
 }
-`;
+
+http://:${port} {${
+    https
+      ? `
+	@others not remote_ip 127.0.0.1 ::1
+	redir @others https://${https.isBought ? https.name : '{host}'}${https.port === 443 ? '' : `:${https.port}`}{uri} 307`
+      : ''
+  }
+	import site
+}
+${
+    https
+      ? `
+https://:${https.port} {
+	tls ${quote(https.certificate)} ${quote(https.key)}
+	import site
+}
+`
+      : ''
+  }`;
 };

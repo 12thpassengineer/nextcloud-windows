@@ -147,7 +147,16 @@ export const diagnose = async ({ services, connected, settings, bundle, port, st
       good('Storage', 'Within the limit');
     }
   }
-  const { lastBackupAt } = settings.values;
+  const { lastBackupAt, https } = settings.values;
+  if (https.mode === 'off') {
+    good('Secure connection', 'Off');
+  } else if (https.expiresAt < Date.now()) {
+    bad('Secure connection', 'The certificate has expired', 'Choose the new files on the Security page.');
+  } else if (https.mode === 'bought' && https.expiresAt < Date.now() + 21 * DAY) {
+    warn('Secure connection', `The certificate ends on ${new Date(https.expiresAt).toLocaleDateString('en', { dateStyle: 'medium' })}`, 'Get a new one from the seller.');
+  } else {
+    good('Secure connection', 'On');
+  }
   if (lastBackupAt > Date.now() - 3 * DAY) {
     good('Database backup', new Date(lastBackupAt).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' }));
   } else {

@@ -12,6 +12,8 @@ const defaults = {
   id: null,
   setupComplete: false,
   port: 8181,
+  // The secure connection: off, own for a certificate made here, or bought.
+  https: { mode: 'off' },
   mediaLocation: '',
   storageLimitBytes: null,
   // What Nextcloud keeps besides people's own files: previews, apps, the database, backups and logs.

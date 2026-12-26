@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { request as requestHttps } from 'node:https';
 import { homedir, hostname } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -449,6 +450,65 @@ await step('restart and repair work, and keep everything', async () => {
   assert.deepEqual((await engine.call('diagnose')).checks.filter(({ status }) => status === 'bad'), []);
   assert.equal(String(await me.download('/Sorted/One.txt')), 'second');
   assert.equal(String(await her.download('/Holiday/plan.txt')), 'changed', 'shares stay');
+});
+
+/** Asks over HTTPS and says which certificate answered. */
+const askSecurely = (url, { servername, ...options } = {}) =>
+  new Promise((resolve, reject) => {
+    const asked = requestHttps(url, { rejectUnauthorized: false, agent: false, ...(servername && { servername, headers: { host: servername } }), ...options }, async (answer) => {
+      const { subjectaltname } = answer.socket.getPeerCertificate();
+      resolve({ status: answer.statusCode, names: subjectaltname, text: Buffer.concat(await answer.toArray()).toString() });
+    });
+    asked.on('error', reject).end();
+  });
+
+await step('the connection can be secured with a certificate made here', async () => {
+  await engine.call('setHttps', { mode: 'own' });
+  assert.equal((await load()).state.phase, 'ready');
+  const addresses = await engine.call('getAddresses');
+  assert.ok(addresses.length > 0);
+  for (const { url } of addresses) {
+    assert.match(url, /^https:/);
+    const { status, names, text } = await askSecurely(`${url}/login`);
+    assert.equal(status, 200, url);
+    assert.ok(names.includes(new URL(url).hostname), names);
+    assert.doesNotMatch(text, /(?:src|href)="http:/);
+    const plain = await fetch(`http://${new URL(url).hostname}:${new URL(base).port}/status.php`, { redirect: 'manual' });
+    assert.equal(plain.status, 307);
+    assert.equal(plain.headers.get('location'), `${url}/status.php`);
+  }
+  assert.equal((await fetch(`${base}/login`)).status, 200, 'this PC itself needs no certificate');
+  const { mode, expiresAt } = await engine.call('getHttps');
+  assert.equal(mode, 'own');
+  assert.ok(expiresAt > Date.now() + 700 * 86_400_000 && expiresAt < Date.now() + 825 * 86_400_000);
+});
+
+await step('the connection can be secured with a bought certificate', async () => {
+  const { Php } = await import(pathToFileURL(path.join(app, 'runtime', 'php.mjs')).href);
+  const system = path.join(home, 'system');
+  const php = new Php({ app, getFolders: () => ({ config: path.join(system, 'config'), temporary: path.join(system, 'temporary') }) });
+  const folder = path.join(work, 'From the seller');
+  await mkdir(folder, { recursive: true });
+  const [mine, other] = [await php.makeCertificate(['cloud.example.com', 'www.cloud.example.com']), await php.makeCertificate(['other.example.com'])];
+  const files = { certificate: path.join(folder, 'cloud_example_com.crt'), key: path.join(folder, 'private.key'), wrong: path.join(folder, 'other.key'), pfx: path.join(folder, 'cloud.pfx') };
+  await writeFile(files.certificate, mine.certificate);
+  await writeFile(files.key, mine.key);
+  await writeFile(files.wrong, other.key);
+  await writeFile(files.pfx, 'x');
+  await assert.rejects(engine.call('setHttps', { mode: 'bought', files: [files.certificate] }), /private key is missing/);
+  await assert.rejects(engine.call('setHttps', { mode: 'bought', files: [files.key] }), /has a certificate/);
+  await assert.rejects(engine.call('setHttps', { mode: 'bought', files: [files.certificate, files.wrong] }), /do not belong together/);
+  await assert.rejects(engine.call('setHttps', { mode: 'bought', files: [files.pfx] }), /pfx/);
+  assert.equal((await engine.call('getHttps')).mode, 'own', 'a wrong file changes nothing');
+  await engine.call('setHttps', { mode: 'bought', files: [files.key, files.certificate] });
+  const [{ url }] = await engine.call('getAddresses');
+  assert.equal(new URL(url).hostname, 'cloud.example.com');
+  const { status, names } = await askSecurely(`https://127.0.0.1:${new URL(url).port || 443}/login`, { servername: 'cloud.example.com' });
+  assert.equal(status, 200, 'Nextcloud knows the name in the certificate');
+  assert.match(names, /cloud\.example\.com/);
+  await engine.call('setHttps', { mode: 'off' });
+  assert.match((await engine.call('getAddresses'))[0].url, /^http:/);
+  await assert.rejects(askSecurely(`https://127.0.0.1:${new URL(url).port || 443}/login`));
 });
 
 await step('background work and backups run', async () => {
