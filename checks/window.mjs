@@ -255,12 +255,16 @@ const checkWebsite = async () => {
     await website.getByText('Family files').first().waitFor();
     await sleep(2000);
     assert.equal(await website.locator('[role=dialog]:visible').count(), 0, 'nothing covers the page after the first sign-in');
+    for (const name of ['Personal files', 'External storage', 'Folder tree']) {
+      assert.equal(await website.getByRole('link', { name, exact: true }).count(), 0, name);
+    }
+    assert.ok((await website.getByRole('link', { name: 'All files', exact: true }).count()) > 0);
     await takePicture(website, 'website files');
     const waitForPhoto = () => website.locator('main img[src*="preview"]:visible, .app-content img[src*="preview"]:visible').first().waitFor();
     await website.goto(`${base}/apps/photos/`);
     await waitForPhoto();
     await takePicture(website, 'website timeline');
-    for (const name of ['On this day', 'Folders', 'Map', 'Places']) {
+    for (const name of ['On this day', 'Folders', 'Map']) {
       await website.getByRole('navigation').getByRole('link', { name, exact: true }).click();
       if (name === 'On this day') {
         await waitForPhoto();

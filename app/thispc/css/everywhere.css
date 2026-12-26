@@ -1,4 +1,12 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* The same folders again in another way, and places, which leaves out the photos in connected folders. */
+[data-cy-files-navigation-item="personal"],
+[data-cy-files-navigation-item="folders"],
+[data-cy-files-navigation-item="extstoragemounts"],
+li:has(a[href$="/apps/photos/places"]) {
+	display: none !important;
+}
+
 /* The app store is not part of this version. */
 li:has(> a[href$="/settings/apps"]),
 li:has(> * > a[href$="/settings/apps"]),

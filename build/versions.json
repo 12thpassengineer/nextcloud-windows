@@ -1,5 +1,6 @@
 {
   "nextcloud": "35.0.4",
+  "ownApp": "1.2.0",
   "programs": [
     {
       "file": "nextcloud-35.0.4.tar.bz2",
