@@ -384,6 +384,11 @@ await step('the timeline knows when and where photos in connected folders were t
     return found.includes('last%20year.jpg') && found;
   }, 90);
   assert.match(text, /48\.8[0-9]+/, text);
+  const places = await until('the place', async () => {
+    const answer = await (await me.request('PROPFIND', '/remote.php/dav/photos/admin/places', { headers: { depth: '1' } })).text();
+    return answer.match(/places\/([^/<]+)\/?</)?.[1];
+  }, 60);
+  console.log(`     taken in ${decodeURIComponent(places)}`);
   const page = await (await (await me.openSession()).get('/apps/photos/')).text();
   const sources = page.match(/id="initial-state-photos-photosSourceFolders" value="([^"]+)"/)?.[1];
   assert.equal(JSON.parse(Buffer.from(sources, 'base64').toString()), '["/"]', 'every folder is in the timeline');

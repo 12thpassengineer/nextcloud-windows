@@ -322,7 +322,7 @@ assert.equal(powershell('@(Get-Process NextcloudServer).Count'), '1', 'opening i
 ok('it keeps running in the tray, and opening it again brings the window back');
 
 // locked after the window was closed
-for (const name of ['Connected folders', 'Storage', 'Performance', 'Background', 'Security', 'Fix problems']) {
+for (const name of ['Connected folders', 'Storage', 'Performance', 'Background', 'Fix problems', 'Security']) {
   await page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
   await page.getByText('Settings are locked').waitFor();
 }

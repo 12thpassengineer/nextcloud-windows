@@ -139,6 +139,32 @@ export class ConnectedFolders {
       .finally(() => this.#work.delete(id));
   }
 
+  /** Reads when and where each photo was taken. One problem ends the whole pass, so it may not depend on the internet. */
+  async #readDetails(folder) {
+    const { php } = this.#services;
+    const read = async () => {
+      const output = await php.occ('files:scan', `--path=${folder}`, '--generate-metadata');
+      if (/exception|error during/i.test(output)) {
+        throw new Error(output.slice(0, 1500));
+      }
+    };
+    try {
+      await read();
+    } catch (error) {
+      if (!this.#services.isReady) {
+        throw error;
+      }
+      // The names of places come from a list that is downloaded once. Without it, dates still work.
+      console.error(`Reading places: ${error.message}`);
+      await php.occ('config:app:set', 'photos', 'disable_places', '--value=1');
+      try {
+        await read();
+      } finally {
+        await php.occ('config:app:set', 'photos', 'disable_places', '--value=0');
+      }
+    }
+  }
+
   async #read(id, work) {
     if (!this.#services.isReady) {
       return;
@@ -161,10 +187,7 @@ export class ConnectedFolders {
       await this.#services.php.occ('files:scan', `--path=${mine}`);
       if (isChanged) {
         // Only now, as Nextcloud can't read details of a file it doesn't know yet.
-        const output = await this.#services.php.occ('files:scan', `--path=${mine}`, '--generate-metadata');
-        if (/exception|error during/i.test(output)) {
-          console.error(`Reading dates in folder ${id}: ${output.slice(0, 1500)}`);
-        }
+        await this.#readDetails(mine);
         await this.#settings.update({ readFiles: { ...this.#settings.values.readFiles, [id]: files } });
       }
     } finally {

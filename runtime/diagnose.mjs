@@ -51,7 +51,7 @@ export const readErrors = async (logs, since = Date.now() - DAY) => {
       const { level, time, app, message, exception } = JSON.parse(line);
       const at = Date.parse(time);
       // Files that were refused, for example for their name, are an answer to the person who sent them.
-      if (level >= 3 && at >= since && !/^Sabre\\DAV|OCA\\DAV\\Connector\\Sabre\\Exception/.test(exception?.Exception ?? '')) {
+      if (level >= 3 && at >= since && !/deprecated|default value will change/i.test(message) && !/^Sabre\\DAV|OCA\\DAV\\Connector\\Sabre\\Exception/.test(exception?.Exception ?? '')) {
         add(at, app, message, exception && `${exception.File}:${exception.Line}`);
       }
     } catch {
