@@ -126,6 +126,7 @@ internal sealed class NextcloudApp : ApplicationContext
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open Nextcloud", null, (_, _) => _ = OpenNextcloud());
         menu.Items.Add("Settings", null, (_, _) => ShowWindow());
+        menu.Items.Add("Restart Nextcloud", null, (_, _) => _ = Restart());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Quit Nextcloud", null, (_, _) => Quit());
         menu.Items[0].Font = new Font(menu.Font, FontStyle.Bold);
@@ -138,6 +139,19 @@ internal sealed class NextcloudApp : ApplicationContext
         };
         tray.DoubleClick += (_, _) => ShowWindow();
         return tray;
+    }
+
+    private async Task Restart()
+    {
+        try
+        {
+            await _engine.Call("restart");
+        }
+        catch (Exception error)
+        {
+            Log.Write(error);
+            Notify("Nextcloud could not restart", error.Message);
+        }
     }
 
     private void Notify(string title, string text)

@@ -64,51 +64,40 @@
   ],
   "apps": [
     {
-      "id": "calendar",
-      "file": "calendar.tar.gz",
-      "url": "https://github.com/nextcloud-releases/calendar/releases/download/v6.7.2/calendar-v6.7.2.tar.gz",
-      "sha256": "8981692ca06d9afd3111f3e0c5aad8344a32632102f902d260040cdb7de0567b"
-    },
-    {
-      "id": "contacts",
-      "file": "contacts.tar.gz",
-      "url": "https://github.com/nextcloud-releases/contacts/releases/download/v8.9.5/contacts-v8.9.5.tar.gz",
-      "sha256": "e819644972d776db6fc5c937108cfb8981ab3324e820a28162b4587e6746dce2"
-    },
-    {
-      "id": "tasks",
-      "file": "tasks.tar.gz",
-      "url": "https://github.com/nextcloud/tasks/releases/download/v0.18.1/tasks.tar.gz",
-      "sha256": "0c988d50531c9bfa246e6c31f3f95369adde1629ba70d15194915ab56e24687b"
-    },
-    {
-      "id": "notes",
-      "file": "notes.tar.gz",
-      "url": "https://github.com/nextcloud-releases/notes/releases/download/v6.1.2/notes-v6.1.2.tar.gz",
-      "sha256": "f5ecc32c73f2f2ec9fff9e6246aea23a1b426dbd6436d22955d38e849a40ba59"
-    },
-    {
-      "id": "deck",
-      "file": "deck.tar.gz",
-      "url": "https://github.com/nextcloud-releases/deck/releases/download/v1.19.4/deck-v1.19.4.tar.gz",
-      "sha256": "89f8638a39f2077b56910a85fb6782a7127d58028385cb3c5239d9ceb60f6769"
-    },
-    {
-      "id": "groupfolders",
-      "file": "groupfolders.tar.gz",
-      "url": "https://github.com/nextcloud-releases/groupfolders/releases/download/v23.0.3/groupfolders-v23.0.3.tar.gz",
-      "sha256": "51311ad40b97d7c12495b865a5e2da7c83d690ecb1cceaa0cd0633be43c076e3"
-    },
-    {
       "id": "previewgenerator",
       "file": "previewgenerator.tar.gz",
       "url": "https://github.com/nextcloud-releases/previewgenerator/releases/download/v5.16.0/previewgenerator-v5.16.0.tar.gz",
       "sha256": "c37a47ac32872fccfe4a6321e371eb3cb029682ed0db377005f6963deeb3e437"
     }
   ],
-  "disabledApps": [
-    "updatenotification",
-    "survey_client",
-    "app_api"
+  "keptApps": [
+    "appstore",
+    "cloud_federation_api",
+    "dav",
+    "federatedfilesharing",
+    "files",
+    "lookup_server_connector",
+    "oauth2",
+    "profile",
+    "provisioning_api",
+    "settings",
+    "sharing",
+    "theming",
+    "twofactor_backupcodes",
+    "viewer",
+    "workflowengine",
+    "bruteforcesettings",
+    "files_external",
+    "files_pdfviewer",
+    "files_sharing",
+    "files_trashbin",
+    "files_versions",
+    "logreader",
+    "notifications",
+    "password_policy",
+    "photos",
+    "text",
+    "twofactor_totp",
+    "user_status"
   ]
 }

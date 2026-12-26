@@ -23,6 +23,7 @@ const ICONS = {
   speed: '\uEC4A',
   background: '\uE7E8',
   lock: '\uE72E',
+  repair: '\uE90F',
   good: '\uE73E',
   warn: '\uE7BA',
   bad: '\uE711',

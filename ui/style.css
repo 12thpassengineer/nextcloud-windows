@@ -258,6 +258,10 @@ footer .report {
   user-select: text;
 }
 
+.path.error {
+  font-weight: 400;
+}
+
 .notice {
   display: grid;
   gap: 12px;

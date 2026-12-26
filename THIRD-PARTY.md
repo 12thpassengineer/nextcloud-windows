@@ -5,7 +5,7 @@ General Public License v3. It is not made or supported by Nextcloud GmbH, and Ne
 
 | Program | Used for | License |
 | --- | --- | --- |
-| [Nextcloud](https://nextcloud.com) and its Calendar, Contacts, Tasks, Notes, Deck, Team folders and Preview Generator apps | Everything on the website | AGPL v3 or later |
+| [Nextcloud](https://nextcloud.com) and its Preview Generator app | Everything on the website | AGPL v3 or later |
 | [PHP](https://www.php.net), with the redis and imagick extensions | Running Nextcloud | PHP License |
 | [ImageMagick](https://imagemagick.org) | Previews of iPhone photos and other pictures | ImageMagick License |
 | [Caddy](https://caddyserver.com) | The web server | Apache 2.0 |

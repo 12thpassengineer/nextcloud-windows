@@ -174,7 +174,7 @@ export class Services {
       throw new Error(`Another program is using port ${port}. Close it, or restart this PC, then try again.`);
     }
     await rm(this.#folders.temporary, { recursive: true, force: true });
-    for (const name of ['data', 'apps', 'backups', 'config', 'sessions', 'logs', 'web', 'temporary']) {
+    for (const name of ['data', 'backups', 'config', 'sessions', 'logs', 'web', 'temporary']) {
       await mkdir(this.#folders[name], { recursive: true });
     }
 
@@ -200,6 +200,7 @@ export class Services {
     if (dataFolder && toForwardSlashes(dataFolder) !== toForwardSlashes(this.#folders.data)) {
       await this.#moveStorage(dataFolder);
     }
+    await this.#turnOffOtherApps();
     if (installedVersion !== release) {
       this.#setState('starting', 'Saving a copy of the database before the update');
       await this.backUp();
@@ -208,9 +209,62 @@ export class Services {
       await this.php.occ('db:add-missing-indices');
     }
     signal.throwIfAborted();
+    await this.#leaveMaintenance();
+    if (this.#config.isRepairWanted) {
+      this.#config.isRepairWanted = false;
+      await this.#repair();
+    }
+    signal.throwIfAborted();
     await this.#config.onInstalled({ dataFolder: this.#folders.data });
     await this.#prepare();
     await this.#startWeb(signal);
+  }
+
+  /** Apps from an earlier version or from the app store are not part of this one, and could stop everything. */
+  async #turnOffOtherApps() {
+    await this.#psql(
+      DATABASE,
+      `UPDATE oc_appconfig SET configvalue = 'no'
+        WHERE configkey = 'enabled' AND configvalue <> 'no' AND appid NOT IN (SELECT json_array_elements_text(:'apps'::json))`,
+      { apps: JSON.stringify(this.#config.apps) },
+    );
+  }
+
+  /** Whether Nextcloud shows its maintenance page to everyone, for example because an update was interrupted. */
+  async isInMaintenance() {
+    const text = await readFile(path.join(this.#folders.config, 'config.php'), 'utf8').catch(() => '');
+    return /'maintenance'\s*=>\s*true/.test(text);
+  }
+
+  async #leaveMaintenance() {
+    if (!(await this.isInMaintenance())) {
+      return;
+    }
+    this.#setState('starting', 'Finishing an interrupted change');
+    await this.php.occ('upgrade').catch((error) => console.error(`Finishing an interrupted change: ${error.message}`));
+    await this.endMaintenance();
+  }
+
+  async endMaintenance() {
+    await this.php.occ('maintenance:mode', '--off').catch(async (error) => {
+      console.error(`Leaving maintenance mode: ${error.message}`);
+      const file = path.join(this.#folders.config, 'config.php');
+      await writeWhole(file, (await readFile(file, 'utf8')).replace(/('maintenance'\s*=>\s*)true/, '$1false'));
+    });
+  }
+
+  /** Nothing in here removes files or accounts. */
+  async #repair() {
+    this.#setState('starting', 'Saving a copy of the database before the repair');
+    await this.backUp();
+    this.#setState('starting', 'Repairing Nextcloud. This can take several minutes');
+    const problems = [];
+    for (const args of [['maintenance:repair'], ['db:add-missing-columns'], ['db:add-missing-indices'], ['db:add-missing-primary-keys'], ['files:cleanup']]) {
+      await this.php.occ(...args).catch((error) => problems.push(`${args[0]}: ${error.message}`));
+    }
+    if (problems.length > 0) {
+      console.error(`Repair: ${problems.join('\n')}`);
+    }
   }
 
   async #prepare() {
@@ -507,10 +561,10 @@ export class Services {
       dbuser: DATABASE,
       dbpassword: this.#secrets.nextcloudPassword,
       setup_create_db_user: false,
-      apps_paths: [
-        { path: toForwardSlashes(path.join(this.#app, 'nextcloud', 'apps')), url: '/apps', writable: false },
-        { path: toForwardSlashes(this.#folders.apps), url: '/library-apps', writable: true },
-      ],
+      // Without a folder for them, no app can be added or replaced, and the ones here are never updated on their own.
+      appstoreenabled: false,
+      apps_paths: [{ path: toForwardSlashes(path.join(this.#app, 'nextcloud', 'apps')), url: '/apps', writable: false }],
+      defaultapp: 'files',
       'memcache.local': '\\OC\\Memcache\\Redis',
       'memcache.distributed': '\\OC\\Memcache\\Redis',
       'memcache.locking': '\\OC\\Memcache\\Redis',
@@ -569,7 +623,6 @@ export class Services {
         app: this.#app,
         port: this.#config.port,
         phpPort: this.#workers.port,
-        appsFolder: this.#folders.apps,
         logFile: path.join(this.#folders.logs, 'web.log'),
         storageFolder: this.#folders.web,
       }),

@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* The app store is not part of this version. */
+li:has(> a[href$="/settings/apps"]),
+li:has(> * > a[href$="/settings/apps"]),
+a[href$="/settings/apps"] {
+	display: none !important;
+}

@@ -43,6 +43,7 @@ const step = async (what, action, { isEssential = false } = {}) => {
 await mkdir(path.join(connectedFolder, 'Contracts', '2026'), { recursive: true });
 await mkdir(looseFolder, { recursive: true });
 await copyFile(path.join(samples, 'plain.jpg'), path.join(connectedFolder, 'plain.jpg'));
+await copyFile(path.join(samples, 'last year.jpg'), path.join(connectedFolder, 'last year.jpg'));
 await writeFile(path.join(connectedFolder, 'Contracts', '2026', 'Vertrag für Müller 合同.txt'), 'contract');
 await writeFile(path.join(looseFolder, 'draft.txt'), 'draft');
 
@@ -106,7 +107,7 @@ await step('the website answers, and its private files stay private', async () =
   const answer = await fetch(new URL(script, base));
   assert.equal(answer.status, 200, script);
   assert.match(answer.headers.get('content-type'), /^text\/javascript/);
-  for (const secret of ['/config/config.php', '/data/nextcloud.log', '/lib/base.php', '/3rdparty/autoload.php', '/occ', '/console.php', '/.htaccess', '/library-apps/x.php']) {
+  for (const secret of ['/config/config.php', '/data/nextcloud.log', '/lib/base.php', '/3rdparty/autoload.php', '/occ', '/console.php', '/.htaccess']) {
     assert.equal((await fetch(base + secret)).status, 404, secret);
   }
   assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
@@ -203,7 +204,7 @@ await step('a folder can be shared with chosen permissions, and by link', async 
 await step('a connected folder shows its files without copying them, and read-only means read-only', async () => {
   const [folder] = await until('the folder to be read', async () => {
     const folders = await engine.call('getFolders');
-    return folders[0]?.files === 2 && folders;
+    return folders[0]?.files === 3 && folders;
   });
   assert.equal(folder.readOnly, true);
   assert.equal(folder.isForEveryone, false);
@@ -293,7 +294,7 @@ await step('calendars and contacts work for phones', async () => {
 await step('every page of the included apps opens', async () => {
   const problems = [];
   const session = await me.openSession();
-  for (const name of ['files', 'dashboard', 'photos', 'activity', 'calendar', 'contacts', 'tasks', 'notes', 'deck', 'thispc']) {
+  for (const name of ['files', 'photos', 'photos/folders', 'thispc']) {
     const answer = await session.get(`/apps/${name}/`);
     const text = await answer.text();
     if (answer.status !== 200 || !text.includes('data-requesttoken') || /id="body-login"/.test(text)) {
@@ -348,12 +349,77 @@ await step('settings are locked behind an admin\'s sign-in', async () => {
   assert.equal((await engine.call('getFolders')).length, 1);
 });
 
-await step('apps from the app store can be added, and their files load', async () => {
-  await occ('app:install', 'forms');
-  assert.ok(existsSync(path.join(home, 'apps', 'forms', 'appinfo', 'info.xml')), 'kept in the library');
-  assert.equal((await fetch(`${base}/library-apps/forms/img/forms.svg`)).status, 200);
+await step('only the tested apps are there, and none can be added, updated or turned off', async () => {
+  const { allApps } = JSON.parse(await readFile(path.join(app, 'bundle.json'), 'utf8'));
+  const here = await readdir(path.join(app, 'nextcloud', 'apps'));
+  assert.deepEqual(here.toSorted(), allApps.toSorted());
+  const { enabled, disabled } = JSON.parse(await occ('app:list', '--output=json'));
+  assert.deepEqual(Object.keys(enabled).toSorted(), allApps.toSorted(), `off: ${Object.keys(disabled)}`);
+  await assert.rejects(occ('app:install', 'contacts'));
   const session = await me.openSession();
-  assert.equal((await session.get('/apps/forms/')).status, 200);
+  for (const address of ['/settings/apps', '/index.php/settings/apps/installed', '/apps/appstore/', '/index.php/apps/appstore/x']) {
+    assert.match(await (await session.get(address)).text(), /data-requesttoken/, address);
+    assert.equal((await me.request('GET', address, { isAnyStatus: true })).headers.get('location'), '/apps/files/', address);
+  }
+  for (const [method, address] of [['POST', '/ocs/v2.php/apps/appstore/api/v1/apps/update'], ['POST', '/ocs/v2.php/apps/appstore/api/v1/apps/enable'], ['DELETE', '/ocs/v2.php/cloud/apps/photos'], ['POST', '/ocs/v1.php/cloud/apps/weather_status']]) {
+    assert.equal((await me.request(method, address, { isAnyStatus: true })).status, 403, address);
+  }
+});
+
+await step('the timeline knows when and where photos in connected folders were taken', async () => {
+  const taken = new Date();
+  taken.setFullYear(taken.getFullYear() - 1);
+  const search = (from, to) => `<?xml version="1.0"?>
+    <d:searchrequest xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"><d:basicsearch>
+      <d:select><d:prop><oc:fileid/><nc:metadata-photos-original_date_time/><nc:metadata-photos-gps/></d:prop></d:select>
+      <d:from><d:scope><d:href>/files/admin/</d:href><d:depth>infinity</d:depth></d:scope></d:from>
+      <d:where><d:and>
+        <d:gt><d:prop><nc:metadata-photos-original_date_time/></d:prop><d:literal>${from}</d:literal></d:gt>
+        <d:lt><d:prop><nc:metadata-photos-original_date_time/></d:prop><d:literal>${to}</d:literal></d:lt>
+      </d:and></d:where><d:orderby/></d:basicsearch></d:searchrequest>`;
+  const at = Math.round(taken.getTime() / 1000);
+  const text = await until('the date in the photo', async () => {
+    const answer = await me.request('SEARCH', '/remote.php/dav/', { body: search(at - 2 * 86_400, at + 2 * 86_400), headers: { 'content-type': 'text/xml' } });
+    const found = await answer.text();
+    return found.includes('last%20year.jpg') && found;
+  }, 90);
+  assert.match(text, /48\.8[0-9]+/, text);
+  const page = await (await (await me.openSession()).get('/apps/photos/')).text();
+  const sources = page.match(/id="initial-state-photos-photosSourceFolders" value="([^"]+)"/)?.[1];
+  assert.equal(JSON.parse(Buffer.from(sources, 'base64').toString()), '["/"]', 'every folder is in the timeline');
+});
+
+await step('it says what is wrong, and a report has no file names', async () => {
+  const { checks, errors } = await engine.call('diagnose');
+  for (const { name, status, value, note } of checks) {
+    console.log(`     ${status} ${name}: ${value} ${note ?? ''}`);
+  }
+  console.log(errors.map(({ message, place, times }) => `     ${times}x ${message} ${place ?? ''}`).join('\n'));
+  assert.deepEqual(checks.filter(({ status }) => status === 'bad'), []);
+  const { text } = await engine.call('getReport');
+  assert.match(text, /GOOD Maintenance mode: Off/);
+  for (const secret of ['Company files', 'Vertrag', 'draft.txt', 'admin@example.com', work]) {
+    assert.ok(!text.includes(secret), secret);
+  }
+});
+
+await step('it leaves maintenance mode by itself while it runs', async () => {
+  await occ('maintenance:mode', '--on');
+  assert.equal((await me.dav('GET', '/Sorted/One.txt', { isAnyStatus: true })).status, 503);
+  await until('Nextcloud to open again', async () => (await load()).state.phase === 'ready' && (await me.dav('GET', '/Sorted/One.txt', { isAnyStatus: true })).status === 200, 150);
+});
+
+await step('restart and repair work, and keep everything', async () => {
+  await engine.call('restart');
+  assert.equal((await load()).state.phase, 'ready');
+  await occ('app:disable', 'photos');
+  assert.equal((await engine.call('diagnose')).checks.find(({ name }) => name === 'Apps').status, 'good', 'only needed apps are asked for');
+  await occ('app:disable', 'previewgenerator');
+  assert.equal((await engine.call('diagnose')).checks.find(({ name }) => name === 'Apps').status, 'bad');
+  await engine.call('repair');
+  assert.deepEqual((await engine.call('diagnose')).checks.filter(({ status }) => status === 'bad'), []);
+  assert.equal(String(await me.download('/Sorted/One.txt')), 'second');
+  assert.equal(String(await her.download('/Holiday/plan.txt')), 'changed', 'shares stay');
 });
 
 await step('background work and backups run', async () => {
@@ -453,12 +519,18 @@ await step('an update runs Nextcloud\'s own update, with a backup first', async 
   assert.equal(await engine.quit(), 0);
   const file = path.join(home, 'system', 'settings.json');
   const settings = JSON.parse(await readFile(file, 'utf8'));
-  await writeFile(file, JSON.stringify({ ...settings, installedVersion: 'older' }));
+  await writeFile(file, JSON.stringify({ ...settings, installedVersion: 'older', preparedVersion: 'older' }));
+  // As it was left when the app store updated an app and failed halfway: another app is on, and everyone is locked out.
+  const configFile = path.join(home, 'system', 'config', 'config.php');
+  const config = await readFile(configFile, 'utf8');
+  await writeFile(configFile, config.replace(/'maintenance' => false,/, '').replace('$CONFIG = array (', "$CONFIG = array (\n  'maintenance' => true,"));
+  assert.match(await readFile(configFile, 'utf8'), /'maintenance' => true/);
   const before = (await readdir(path.join(home, 'backups'))).length;
   engine = startEngine(app, data);
   await engine.call('launch', {});
   assert.equal((await load()).state.phase, 'ready');
   assert.equal((await readdir(path.join(home, 'backups'))).length, before + 1);
+  assert.match(await occ('maintenance:mode'), /disabled/);
   assert.equal(String(await me.download('/after moving.txt')), 'works');
 });
 

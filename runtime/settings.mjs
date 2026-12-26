@@ -23,8 +23,10 @@ const defaults = {
   // Whether Nextcloud's own installation has finished, by which version, and where its files were then.
   installedVersion: null,
   dataFolder: null,
-  // Whether the included apps have been turned on.
-  isPrepared: false,
+  // The version whose included apps have been turned on.
+  preparedVersion: null,
+  // How many files each connected folder had when their dates and places were last read.
+  readFiles: {},
   // The account that owns the connected folders.
   adminId: null,
   lastBackupAt: 0,

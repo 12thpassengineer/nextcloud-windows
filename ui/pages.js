@@ -3,7 +3,7 @@ import { call, on } from './bridge.js';
 import { backgroundChoices, performanceChoices } from './choices.js';
 import { askFirst } from './dialogs.js';
 import { createUnlockForm, createVaultSettings } from './vault.js';
-import { actionButton, checkbox, createDriveMap, createLimitControl, count, createReport, describeFiles, h, size } from './parts.js';
+import { actionButton, checkbox, createDriveMap, createLimitControl, count, createReport, describeFiles, h, icon, size } from './parts.js';
 
 const UPDATE_EVERY_MS = 3000;
 const STOP_UPDATING_AFTER_MS = 60_000;
@@ -173,6 +173,7 @@ const homePage = ({ store, signal }) => {
     const buttons = {
       ready: () => [
         actionButton({ label: 'Open Nextcloud', kind: 'primary', report }, () => call('openNextcloud')),
+        actionButton({ label: 'Restart', busy: 'Restarting', report }, () => call('restart')),
         actionButton({ label: 'Stop', busy: 'Stopping', report }, () => call('stop')),
       ],
       stopped: () => [start()],
@@ -474,6 +475,69 @@ const backgroundPage = () => {
   ];
 };
 
+const createCheck = ({ name, status, value, note }) =>
+  h('tr', {}, h('th', { scope: 'row' }, icon(status), name), h('td', {}, value, note && status !== 'good' && h('span', { class: `note ${status}` }, note)));
+
+const createError = ({ message, place, times, lastAt }) =>
+  h(
+    'li',
+    { class: 'folder' },
+    h('span', { class: 'path error' }, message),
+    h('span', { class: 'note' }, `${count(times, 'time', 'times')}, last ${new Date(lastAt).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })}${place ? `, in ${place}` : ''}`),
+  );
+
+const problemsPage = ({ signal }) => {
+  const content = h('div', { class: 'stack' }, h('p', { role: 'status' }, 'Checking Nextcloud'));
+  const { element, report } = createReport();
+  const load = async () => {
+    const { checks, errors } = await call('diagnose');
+    if (signal.aborted) {
+      return;
+    }
+    content.replaceChildren(
+      h('table', { class: 'requirements' }, h('tbody', {}, checks.map((check) => createCheck(check)))),
+      h('div', { class: 'actions' }, again),
+      h(
+        'section',
+        { class: 'stack' },
+        h('h2', {}, 'Repair'),
+        h('p', {}, 'Turns off maintenance mode, keeps only the tested apps on, checks the database and restarts Nextcloud. It saves a copy of the database first. Your files, accounts and shares stay.'),
+        h('div', { class: 'actions' }, repair, restart),
+      ),
+      h(
+        'section',
+        { class: 'stack' },
+        h('h2', {}, 'Errors in the last 24 hours'),
+        errors.length === 0 ? h('p', {}, 'None') : h('ul', { class: 'folders' }, errors.map((error) => createError(error))),
+        h('p', { class: 'note' }, 'The report has the checks and errors above. Names of files and folders are left out, so you can send it to someone who helps you.'),
+        h('div', { class: 'actions' }, save),
+      ),
+    );
+  };
+  const again = actionButton({ label: 'Check again', busy: 'Checking', report }, load);
+  const restart = actionButton({ label: 'Restart Nextcloud', busy: 'Restarting', report }, async () => {
+    await call('restart');
+    await load();
+  });
+  const repair = actionButton({ label: 'Repair', busy: 'Repairing', kind: 'primary', report }, async () => {
+    const isSure = await askFirst({
+      title: 'Repair Nextcloud now?',
+      text: "Phones and browsers can't connect until it is done, which can take several minutes. Nothing of yours is deleted.",
+      confirm: 'Repair',
+    });
+    if (isSure) {
+      await call('repair');
+      await load();
+    }
+  });
+  const save = actionButton({ label: 'Save a report', busy: 'Saving', report }, async () => {
+    const { text } = await call('getReport');
+    await call('saveText', { name: 'Nextcloud report.txt', text });
+  });
+  load().catch((error) => report(error.message));
+  return [h('h1', {}, 'Fix problems'), h('p', { class: 'intro' }, 'See whether everything works, and repair it if something does not.'), content, element];
+};
+
 export const PAGES = [
   { name: 'Home', icon: 'home', render: homePage },
   { name: 'Connected folders', icon: 'folder', isPrivate: true, render: foldersPage },
@@ -481,4 +545,5 @@ export const PAGES = [
   { name: 'Performance', icon: 'speed', isPrivate: true, render: performancePage },
   { name: 'Background', icon: 'background', isPrivate: true, render: backgroundPage },
   { name: 'Security', icon: 'lock', isPrivate: true, render: securityPage },
+  { name: 'Fix problems', icon: 'repair', isPrivate: true, render: problemsPage },
 ];

@@ -4,7 +4,7 @@
 	<name>This PC</name>
 	<summary>What Nextcloud uses of the PC it runs on</summary>
 	<description>Part of Nextcloud Server for Windows. Shows admins the processor, memory and storage Nextcloud uses, and keeps Nextcloud within the storage limit set in the Windows app.</description>
-	<version>1.0.0</version>
+	<version>1.1.0</version>
 	<licence>agpl</licence>
 	<author>Nextcloud Server for Windows</author>
 	<namespace>ThisPc</namespace>

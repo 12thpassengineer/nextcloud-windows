@@ -154,8 +154,12 @@ export class ConnectedFolders {
       work.completed = now?.files ?? work.completed;
     }, 2000);
     const mine = `/${this.#settings.values.adminId}/files/${folder.name}`;
+    // The timeline goes by the date in each photo. Reading those takes long, so only when files were added or removed.
+    const { readFiles } = this.#settings.values;
+    const isChanged = readFiles[id] !== files;
     try {
-      await this.#services.php.occ('files:scan', `--path=${mine}`);
+      await this.#services.php.occ('files:scan', `--path=${mine}`, ...(isChanged ? ['--generate-metadata'] : []));
+      await this.#settings.update({ readFiles: { ...this.#settings.values.readFiles, [id]: files } });
     } finally {
       clearInterval(timer);
     }

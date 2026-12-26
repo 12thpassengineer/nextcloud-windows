@@ -17,7 +17,7 @@ const STATIC = 'css|js|mjs|svg|gif|ico|jpg|jpeg|png|webp|avif|html|ttf|otf|woff2
 
 const quote = (value) => `"${toForwardSlashes(value)}"`;
 
-export const formatWebServer = ({ app, port, phpPort, appsFolder, logFile, storageFolder }) => {
+export const formatWebServer = ({ app, port, phpPort, logFile, storageFolder }) => {
   const root = path.join(app, 'nextcloud');
   const files = (folder) => `
 		root * ${quote(folder)}
@@ -76,11 +76,11 @@ http://:${port} {
 		}
 		respond @private 404
 
-		handle_path /library-apps/* {
-			@code path *.php *.phtml */.*
-			respond @code 404
-${files(appsFolder).replaceAll(/^/gm, '\t')}
-		}
+		# Only the apps that came with this version have been tested, so there is no way to add, update or remove one.
+		@apps path_regexp ^/ocs/v[12]\\.php/(?:apps/appstore|cloud/apps)(?:$|/)
+		respond @apps "Apps can't be changed here." 403
+		@store path_regexp ^(?:/index\\.php)?/(?:settings/apps|apps/appstore)(?:$|/)
+		redir @store /apps/files/ 302
 
 		@static {
 			path_regexp \\.(?:${STATIC})$

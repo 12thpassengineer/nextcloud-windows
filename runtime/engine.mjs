@@ -11,6 +11,7 @@ import { parseArgs, promisify } from 'node:util';
 import { HIDDEN_REASON, createSignInCheck, guard, passesSignInCheck } from './access.mjs';
 import { createChannel } from './channel.mjs';
 import { ConnectedFolders } from './connected.mjs';
+import { diagnose, formatReport } from './diagnose.mjs';
 import { analyseFolder, findConnectedFolderProblem, findMediaLocationProblem, getDrive, isInside } from './folders.mjs';
 import { Home, allowUser, copyChecked, getSystemFolder, hasLibrary, measureFolder } from './home.mjs';
 import { assess, planResources, resolveResources, suggestLocation } from './machine.mjs';
@@ -43,6 +44,8 @@ let assessment;
 let isAssessmentFailed = false;
 let workTimer;
 let hostsTimer;
+let healthTimer;
+let startedAt = 0;
 let measureTimer;
 let findProblem;
 let isFolderMissing = false;
@@ -297,6 +300,13 @@ const addFolder = async ({ path: folder, readOnly, isForEveryone }) => {
   return connected.add({ path: absolute, readOnly: readOnly !== false, isForEveryone: isForEveryone === true });
 };
 
+const findProblems = () => {
+  if (!services.folders) {
+    throw new Error('Finish the setup first.');
+  }
+  return diagnose({ services, connected, settings, bundle, startedAt, port: settings.values.port });
+};
+
 const isPercent = (value) => Number.isInteger(value) && value >= 10 && value <= 100;
 
 const checkResources = ({ cpuPercent, memoryPercent }) => {
@@ -386,7 +396,28 @@ const getHosts = () => {
   return [name, `${name}.local`, ...addresses.toSorted()];
 };
 
+/** Notices when Nextcloud locks everyone out while it runs, and opens it again. */
+const watchHealth = () => {
+  clearInterval(healthTimer);
+  let timesInMaintenance = 0;
+  healthTimer = setInterval(async () => {
+    try {
+      timesInMaintenance = services.isReady && (await services.isInMaintenance()) ? timesInMaintenance + 1 : 0;
+      if (timesInMaintenance >= 2) {
+        timesInMaintenance = 0;
+        console.error('Nextcloud was left in maintenance mode. Restarting it.');
+        await methods.restart();
+      }
+    } catch (error) {
+      console.error(error);
+    }
+  }, MINUTE / 2);
+  healthTimer.unref();
+};
+
 const afterStart = () => {
+  startedAt = Date.now();
+  watchHealth();
   void measure().catch((error) => console.error(error));
   void connected.keepReading().catch((error) => console.error(error));
   planBackgroundWork(MINUTE / 2);
@@ -395,7 +426,7 @@ const afterStart = () => {
   hostsTimer.unref();
 };
 
-const start = async () => {
+const start = async ({ isRepairWanted = false } = {}) => {
   await findFolder();
   if (findProblem) {
     services.fail(findProblem);
@@ -406,7 +437,7 @@ const start = async () => {
     return;
   }
   await settings.update({}); // Nextcloud needs the limit beside the settings before it starts
-  const { port, resources, installedVersion, dataFolder, isPrepared } = settings.values;
+  const { port, resources, installedVersion, dataFolder, preparedVersion } = settings.values;
   const { cpus, memoryMb } = resolveResources(resources);
   await channel.ask('applyLimits', { cpuPercent: resources.cpuPercent, memoryMb });
   await services.start({
@@ -421,19 +452,22 @@ const start = async () => {
     host: { policyFile: settings.policyFile.replaceAll('\\', '/'), usageUrl: `http://127.0.0.1:${usageServer.address().port}/${usageSecret}` },
     secrets: await settings.loadSecrets(services.folders.database),
     plan: planResources({ cpus, memoryMb }),
-    isPrepared,
+    apps: bundle.allApps,
+    isRepairWanted,
+    isPrepared: preparedVersion === bundle.release && !isRepairWanted,
     prepare: async () => {
       await services.php.occ('files:windows-compatible-filenames', '--enable');
       await services.php.occ('background:cron');
       await services.php.occ('db:add-missing-indices');
       await services.php.occ('maintenance:repair', '--include-expensive');
-      await services.php.occ('app:disable', ...bundle.disabledApps);
       await services.php.occ('app:enable', ...bundle.neededApps);
+      // Recognising people needs another program, so its empty page is left out.
+      await services.php.occ('config:app:set', 'photos', 'showPeopleMenuEntry', '--value=false');
       for (const name of bundle.extraApps) {
         // Nextcloud works without them, so a problem in one of them must not stop it.
         await services.php.occ('app:enable', name).catch((error) => console.error(`${name} was not added: ${error.message}`));
       }
-      await settings.update({ isPrepared: true });
+      await settings.update({ preparedVersion: bundle.release });
     },
     onInstalled: (installed) => settings.update({ installedVersion: bundle.release, ...installed }),
   });
@@ -575,17 +609,33 @@ const methods = {
     channel.emit('state', describeState(services.state));
   },
 
-  start,
+  start: () => start(),
   stop: async () => {
     connected.stopReading();
     await services.stop();
     await vault.close();
   },
   restart: async () => {
+    if (!settings.values.setupComplete) {
+      throw new Error('Finish the setup first.');
+    }
     connected.stopReading();
     await services.stop();
     await start();
   },
+
+  /** Puts Nextcloud's own settings and apps back in order. Files, accounts and shares stay. */
+  repair: async () => {
+    if (!settings.values.installedVersion) {
+      throw new Error('Finish the setup first.');
+    }
+    connected.stopReading();
+    await services.stop();
+    await start({ isRepairWanted: true });
+  },
+
+  diagnose: () => findProblems(),
+  getReport: async () => ({ text: formatReport(await findProblems(), { bundle, state: services.state }) }),
 
   createAdmin: async ({ isLocked: isWanted = true, name, email, password }) => {
     if (settings.values.signInCheck) {

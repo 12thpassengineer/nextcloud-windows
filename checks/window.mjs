@@ -136,7 +136,7 @@ process.on('uncaughtException', async (error) => {
 await mkdir(screens, { recursive: true });
 await mkdir(files, { recursive: true });
 await mkdir(mediaLocation, { recursive: true });
-await copyFile(path.join(samples, 'plain.jpg'), path.join(files, 'plain.jpg'));
+await copyFile(path.join(samples, 'last year.jpg'), path.join(files, 'last year.jpg'));
 
 // setup
 open();
@@ -253,10 +253,22 @@ const checkWebsite = async () => {
     await website.waitForURL(/\/apps\//);
     await website.goto(`${base}/apps/files/`);
     await website.getByText('Family files').first().waitFor();
-    await website.keyboard.press('Escape');
     await sleep(2000);
+    assert.equal(await website.locator('[role=dialog]:visible').count(), 0, 'nothing covers the page after the first sign-in');
     await takePicture(website, 'website files');
-    for (const [name, address] of [['photos', '/apps/photos/'], ['calendar', '/apps/calendar/'], ['contacts', '/apps/contacts/'], ['this pc', '/apps/thispc/'], ['admin overview', '/settings/admin/overview']]) {
+    const waitForPhoto = () => website.locator('main img[src*="preview"]:visible, .app-content img[src*="preview"]:visible').first().waitFor();
+    await website.goto(`${base}/apps/photos/`);
+    await waitForPhoto();
+    await takePicture(website, 'website timeline');
+    for (const name of ['On this day', 'Folders', 'Map', 'Places']) {
+      await website.getByRole('navigation').getByRole('link', { name, exact: true }).click();
+      if (name === 'On this day') {
+        await waitForPhoto();
+      }
+      await sleep(6000);
+      await takePicture(website, `website ${name}`);
+    }
+    for (const [name, address] of [['this pc', '/apps/thispc/'], ['people', '/settings/users'], ['admin overview', '/settings/admin/overview']]) {
       await website.goto(`${base}${address}`);
       await sleep(5000);
       await takePicture(website, `website ${name}`);
@@ -310,7 +322,7 @@ assert.equal(powershell('@(Get-Process NextcloudServer).Count'), '1', 'opening i
 ok('it keeps running in the tray, and opening it again brings the window back');
 
 // locked after the window was closed
-for (const name of ['Connected folders', 'Storage', 'Performance', 'Background', 'Security']) {
+for (const name of ['Connected folders', 'Storage', 'Performance', 'Background', 'Security', 'Fix problems']) {
   await page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
   await page.getByText('Settings are locked').waitFor();
 }
@@ -325,6 +337,18 @@ await page.getByRole('button', { name: 'Sign in' }).click();
 await page.getByRole('checkbox', { name: 'Lock settings' }).waitFor();
 await checkLayout(page, 'Security');
 ok('settings are locked again once the window has been closed');
+
+// problems
+await page.getByRole('button', { name: 'Fix problems' }).click();
+await page.getByText('Only the tested ones are on').waitFor({ timeout: 60_000 });
+await checkLayout(page, 'Fix problems');
+await page.getByRole('main').getByRole('button', { name: 'Restart Nextcloud' }).click();
+await until('the restart', async () => (await page.getByRole('main').getByRole('button', { name: 'Restart Nextcloud' }).isEnabled()) && (await ping()), 120);
+await page.getByRole('button', { name: 'Home' }).click();
+await page.getByRole('button', { name: 'Restart', exact: true }).click();
+await heading(page, 'Nextcloud is running', 120_000);
+await until('Nextcloud after the restart', ping);
+ok('problems can be looked at, and Nextcloud restarts from the window');
 
 // changing the limits later
 await page.getByRole('button', { name: 'Performance' }).click();

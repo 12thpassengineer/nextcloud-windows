@@ -34,6 +34,12 @@ foreach ($item in $versions.apps) {
   tar -xzf (Join-Path $downloads $item.file) -C "$Out/nextcloud/apps"
 }
 
+# Only what is tested here is in the package. An app that is not there can't break anything.
+$kept = @($versions.keptApps) + @($versions.apps.id)
+foreach ($name in $kept) { if (-not (Test-Path "$Out/nextcloud/apps/$name/appinfo/info.xml")) { throw "$name is missing" } }
+Get-ChildItem "$Out/nextcloud/apps" -Directory | Where-Object Name -NotIn $kept | Remove-Item -Recurse -Force
+"$($kept.Count) apps are left"
+
 # A few classes of Nextcloud only expect file names as Linux writes them. They get a corrected copy, which the class
 # loader takes instead, so the files of Nextcloud itself stay as they were released. Each correction has to fit exactly.
 New-Item -ItemType Directory "$Out/corrected" | Out-Null
@@ -101,7 +107,7 @@ $bundle = [ordered]@{
   release = "$($versions.nextcloud)-$((Get-FileHash "$PSScriptRoot/versions.json").Hash.Substring(0, 8).ToLower())"
   neededApps = @('files_external', 'thispc')
   extraApps = @($versions.apps.id)
-  disabledApps = @($versions.disabledApps)
+  allApps = @($kept) + @('thispc')
 }
 $bundle | ConvertTo-Json | Set-Content "$Out/bundle.json"
 Get-ChildItem $Out -Directory | ForEach-Object { '{0,-10} {1,6:n0} MB' -f $_.Name, ((Get-ChildItem $_ -Recurse -File | Measure-Object Length -Sum).Sum / 1MB) }
