@@ -201,6 +201,7 @@ export class Services {
       await this.#moveStorage(dataFolder);
     }
     await this.#turnOffOtherApps();
+    await this.#leaveMaintenance();
     if (installedVersion !== release) {
       this.#setState('starting', 'Saving a copy of the database before the update');
       await this.backUp();
@@ -209,7 +210,6 @@ export class Services {
       await this.php.occ('db:add-missing-indices');
     }
     signal.throwIfAborted();
-    await this.#leaveMaintenance();
     if (this.#config.isRepairWanted) {
       this.#config.isRepairWanted = false;
       await this.#repair();
@@ -241,8 +241,11 @@ export class Services {
       return;
     }
     this.#setState('starting', 'Finishing an interrupted change');
+    await this.endMaintenance(); // first, as nothing can be finished while it is on
     await this.php.occ('upgrade').catch((error) => console.error(`Finishing an interrupted change: ${error.message}`));
-    await this.endMaintenance();
+    if (await this.isInMaintenance()) {
+      await this.endMaintenance();
+    }
   }
 
   async endMaintenance() {

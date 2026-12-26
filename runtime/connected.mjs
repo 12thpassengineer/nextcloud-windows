@@ -158,8 +158,15 @@ export class ConnectedFolders {
     const { readFiles } = this.#settings.values;
     const isChanged = readFiles[id] !== files;
     try {
-      await this.#services.php.occ('files:scan', `--path=${mine}`, ...(isChanged ? ['--generate-metadata'] : []));
-      await this.#settings.update({ readFiles: { ...this.#settings.values.readFiles, [id]: files } });
+      await this.#services.php.occ('files:scan', `--path=${mine}`);
+      if (isChanged) {
+        // Only now, as Nextcloud can't read details of a file it doesn't know yet.
+        const output = await this.#services.php.occ('files:scan', `--path=${mine}`, '--generate-metadata');
+        if (/exception|error during/i.test(output)) {
+          console.error(`Reading dates in folder ${id}: ${output.slice(0, 1500)}`);
+        }
+        await this.#settings.update({ readFiles: { ...this.#settings.values.readFiles, [id]: files } });
+      }
     } finally {
       clearInterval(timer);
     }
