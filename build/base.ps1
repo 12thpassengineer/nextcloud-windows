@@ -83,7 +83,10 @@ foreach ($name in 'redis', 'imagick') {
   Get-ChildItem "$Out/$name" -Filter *.dll | Move-Item -Destination "$Out/php"
   Remove-Item "$Out/$name" -Recurse
 }
-Remove-Item "$Out/php/dev", "$Out/php/extras/ssl", "$Out/php/phpdbg.exe", "$Out/php/php8embed.lib" -Recurse -ErrorAction SilentlyContinue
+Remove-Item "$Out/php/dev", "$Out/php/phpdbg.exe", "$Out/php/php8embed.lib" -Recurse -ErrorAction SilentlyContinue
+
+# PHP looks for OpenSSL's settings in a folder most PCs don't have. runtime/php.mjs points it to this copy.
+if (-not (Test-Path "$Out/php/extras/ssl/openssl.cnf")) { throw 'PHP came without openssl.cnf' }
 
 # Windows can't unpack links without administrator rights, so each becomes a copy of the file it names
 $root = (Resolve-Path $Out).Path

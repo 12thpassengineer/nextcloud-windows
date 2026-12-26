@@ -91,6 +91,12 @@ await step(
   { isEssential: true },
 );
 
+await step('PHP has its own OpenSSL settings, as most PCs have none', async () => {
+  const { Php } = await import(pathToFileURL(path.join(app, 'runtime', 'php.mjs')).href);
+  const { OPENSSL_CONF } = new Php({ app, getFolders: () => ({ config: work, temporary: work }) }).env;
+  assert.ok(existsSync(OPENSSL_CONF) && OPENSSL_CONF.startsWith(app), OPENSSL_CONF);
+});
+
 await step('the website answers, and its private files stay private', async () => {
   const page = await fetch(`${base}/login`);
   assert.equal(page.status, 200);

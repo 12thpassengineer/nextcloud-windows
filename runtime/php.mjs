@@ -120,6 +120,8 @@ export class Php {
       PATH: [...bundled, process.env.PATH].join(path.delimiter),
       TEMP: temporary,
       TMP: temporary,
+      // Without it nobody can sign in on a PC that has no OpenSSL of its own.
+      OPENSSL_CONF: path.join(this.#app, 'php', 'extras', 'ssl', 'openssl.cnf'),
       NEXTCLOUD_CONFIG_DIR: toForwardSlashes(config),
       PHPRC: config,
       // Only the programs that came with this app decide which settings files are read.
