@@ -384,6 +384,9 @@ await step('the timeline knows when and where photos in connected folders were t
     return found.includes('last%20year.jpg') && found;
   }, 90);
   assert.match(text, /48\.8[0-9]+/, text);
+  // Nextcloud lists the places of someone's own photos only. The map also shows the ones in connected folders.
+  await me.dav('PUT', '/from my phone.jpg', { body: await sample('last year.jpg') });
+  await occ('files:scan', '--path=/admin/files/from my phone.jpg', '--generate-metadata');
   const places = await until('the place', async () => {
     const answer = await (await me.request('PROPFIND', '/remote.php/dav/photos/admin/places', { headers: { depth: '1' } })).text();
     return answer.match(/places\/([^/<]+)\/?</)?.[1];
