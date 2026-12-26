@@ -268,11 +268,19 @@ const checkWebsite = async () => {
       await sleep(6000);
       await takePicture(website, `website ${name}`);
     }
-    for (const [name, address] of [['this pc', '/apps/thispc/'], ['people', '/settings/users'], ['admin overview', '/settings/admin/overview']]) {
+    for (const [name, address] of [['this pc', '/apps/thispc/'], ['people', '/settings/users'], ['settings', '/settings/user'], ['sharing settings', '/settings/admin/sharing']]) {
       await website.goto(`${base}${address}`);
       await sleep(5000);
       await takePicture(website, `website ${name}`);
     }
+    await website.goto(`${base}/settings/user`);
+    await website.locator('a[href*="/settings/user/security"]').first().waitFor();
+    const menu = await website.locator('a[href*="/settings/user"]:visible, a[href*="/settings/admin"]:visible').evaluateAll((links) => [...new Set(links.map((link) => new URL(link.href).pathname.replace('/index.php', '')))]);
+    console.log(`     settings: ${menu.join(' ')}`);
+    assert.deepEqual(
+      menu.filter((address) => !/^\/settings\/(user(\/(profile-contact|language-locale|security|notifications|theming))?|admin(\/sharing)?)$/.test(address)),
+      [],
+    );
     await website.goto(`${base}/apps/thispc/`);
     await website.getByRole('heading', { name: 'Resource usage' }).waitFor();
     await website.getByText('Used of the limit').waitFor();

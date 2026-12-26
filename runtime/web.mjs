@@ -82,6 +82,20 @@ http://:${port} {
 		@store path_regexp ^(?:/index\\.php)?/(?:settings/apps|apps/appstore)(?:$|/)
 		redir @store /apps/files/ 302
 
+		# The same pages as in runtime/php/windows.php. An address of another one leads to the first that is left.
+		@admin {
+			method GET
+			path_regexp ^(?:/index\\.php)?/settings/admin(?:/[^/]*)?/?$
+			not path_regexp /settings/admin/sharing/?$
+		}
+		redir @admin /settings/admin/sharing 302
+		@personal {
+			method GET
+			path_regexp ^(?:/index\\.php)?/settings/user/[^/]+/?$
+			not path_regexp /settings/user/(?:profile-contact|language-locale|security|notifications|theming)/?$
+		}
+		redir @personal /settings/user 302
+
 		@static {
 			path_regexp \\.(?:${STATIC})$
 			file {

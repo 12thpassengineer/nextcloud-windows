@@ -568,6 +568,9 @@ export class Services {
       appstoreenabled: false,
       apps_paths: [{ path: toForwardSlashes(path.join(this.#app, 'nextcloud', 'apps')), url: '/apps', writable: false }],
       defaultapp: 'files',
+      knowledgebaseenabled: false,
+      // It would send an email, which a home server can't. The admin sets a new password on the Accounts page.
+      lost_password_link: 'disabled',
       'memcache.local': '\\OC\\Memcache\\Redis',
       'memcache.distributed': '\\OC\\Memcache\\Redis',
       'memcache.locking': '\\OC\\Memcache\\Redis',

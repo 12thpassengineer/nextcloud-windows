@@ -366,6 +366,27 @@ await step('only the tested apps are there, and none can be added, updated or tu
   }
 });
 
+await step('settings a home does not need are gone', async () => {
+  const session = await me.openSession();
+  for (const [address, to] of [
+    ['/settings/admin', '/settings/admin/sharing'],
+    ['/index.php/settings/admin/overview', '/settings/admin/sharing'],
+    ['/settings/admin/externalstorages', '/settings/admin/sharing'],
+    ['/settings/admin/workflow/', '/settings/admin/sharing'],
+    ['/settings/user/workflow', '/settings/user'],
+    ['/settings/user/availability', '/settings/user'],
+  ]) {
+    const answer = await me.request('GET', address, { isAnyStatus: true });
+    assert.equal(answer.headers.get('location'), to, address);
+  }
+  for (const address of ['/settings/user', '/settings/user/language-locale', '/settings/user/security', '/settings/user/notifications', '/settings/user/theming', '/settings/admin/sharing', '/settings/users']) {
+    const answer = await session.get(address);
+    assert.equal(answer.status, 200, address);
+    assert.match(await answer.text(), /data-requesttoken/, address);
+  }
+  assert.doesNotMatch(await (await fetch(`${base}/login`)).text(), /lost-password"/);
+});
+
 await step('the timeline knows when and where photos in connected folders were taken', async () => {
   const taken = new Date();
   taken.setFullYear(taken.getFullYear() - 1);

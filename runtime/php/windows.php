@@ -44,6 +44,12 @@ namespace {
 }
 
 namespace NextcloudServer {
+	/** The settings pages that are shown. The rest is for companies, or is done in the window of this app. */
+	const SETTINGS_PAGES = [
+		'personal' => ['profile-contact', 'language-locale', 'security', 'notifications', 'theming'],
+		'admin' => ['sharing'],
+	];
+
 	function realpath(string $path): string|false {
 		$real = \realpath($path);
 		return $real === false ? false : str_replace('\\', '/', $real);
