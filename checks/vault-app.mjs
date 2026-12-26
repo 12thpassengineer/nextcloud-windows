@@ -11,6 +11,7 @@ import { createClient, startEngine, until } from './engine-client.mjs';
 
 const [app, work, samples] = process.argv.slice(2).map((folder) => path.resolve(folder));
 const data = path.join(work, 'Vault profile');
+const connectedFolder = path.join(samples, '..', 'Connected');
 const home = path.join(work, 'Vault library');
 const system = path.join(home, 'system');
 const admin = { name: 'admin', email: 'admin@example.com', password: 'Correct-Horse-42-Battery' };
@@ -36,6 +37,9 @@ const checkPhoto = async () => {
 };
 const ping = () => fetch('http://127.0.0.1:8181/status.php').then(() => true, () => false);
 
+await mkdir(connectedFolder, { recursive: true });
+await writeFile(path.join(connectedFolder, 'note.txt'), 'kept where it is');
+
 // set up with a vault that asks every time
 engine = startEngine(app, data);
 await engine.call('launch', {});
@@ -44,7 +48,7 @@ const setup = {
   mediaLocation: home,
   storageLimitBytes: location.suggestedBytes,
   resources: { cpuPercent: 100, memoryPercent: 60 },
-  folders: [],
+  folders: [{ path: connectedFolder, readOnly: true }],
 };
 await assert.rejects(engine.call('completeSetup', { ...setup, encryption: { password: 'short', opensByItself: false } }), /at least 8/);
 assert.equal((await engine.call('load')).setupComplete, false);
@@ -53,6 +57,40 @@ assert.match(recoveryKey, /^([2-9A-HJ-NP-Z]{4}-){7}[2-9A-HJ-NP-Z]{4}$/);
 await engine.call('start');
 await engine.call('createAdmin', admin);
 api = createClient((await engine.call('load')).url, admin);
+
+// the website, as a person uses it, with everything it keeps in the vault
+const pages = ['/', '/apps/files/', '/apps/dashboard/', '/apps/photos/', '/apps/calendar/', '/apps/thispc/', '/settings/user', '/settings/users', '/settings/admin/overview'];
+const useWebsite = async (client, addresses) => {
+  const session = await client.openSession();
+  const problems = [];
+  for (const address of addresses) {
+    const { status } = await session.get(address);
+    if (status !== 200) {
+      problems.push(`${address}: ${status}`);
+    }
+  }
+  assert.deepEqual(problems, []);
+};
+const showErrors = async () => {
+  for (const letter of 'VWXYZUTSR') {
+    const log = await readFile(`${letter}:\\Nextcloud\\system\\logs\\nextcloud.log`, 'utf8').catch(() => '');
+    for (const line of log.split('\n').filter(Boolean)) {
+      const { level, message, url, exception } = JSON.parse(line);
+      if (level >= 3) {
+        console.log(`     ${url} ${String(message).slice(0, 300)} [${exception?.Exception} ${exception?.File}:${exception?.Line}]`);
+      }
+    }
+  }
+};
+try {
+  await useWebsite(api, pages);
+  await api.ocs('POST', '/cloud/users', { userid: 'anna', password: 'Another-Staple-77-Pencil' });
+  await useWebsite(createClient((await engine.call('load')).url, { name: 'anna', password: 'Another-Staple-77-Pencil' }), ['/', '/apps/files/', '/settings/user']);
+  assert.equal((await engine.call('getFolders')).length, 1);
+} finally {
+  await showErrors();
+}
+ok('the website and a second person work with the vault');
 await api.dav('PUT', '/Holiday photo.jpg', { body: photo });
 await checkPhoto();
 ok('Nextcloud runs from a vault');
