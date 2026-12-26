@@ -164,6 +164,7 @@ jobs:
           $app = "$env:RUNNER_TEMP\Nextcloud Server"
           $driver = Start-Process msiexec -ArgumentList '/i', "`"$app\vault\Dokan_x64.msi`"", '/quiet', '/norestart' -Wait -PassThru
           if ($driver.ExitCode -ne 0) { throw "the driver installer ended with $($driver.ExitCode)" }
+          checks\tray.ps1 -App $app
           # the library on another drive than the app, as on most PCs
           node checks/vault-app.mjs $app "$env:USERPROFILE\vault work" "$env:RUNNER_TEMP\samples"
       - name: Show logs
